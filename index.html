@@ -29,6 +29,9 @@ textarea{min-height:90px}
 .p{display:flex;gap:6px;align-items:center;padding:4px 0}
 .p span{flex:1;word-break:break-word}
 .mute{color:var(--mute);font-size:.9rem}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+#modal .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;max-width:440px;width:100%}
+#modal .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -78,12 +81,13 @@ textarea{min-height:90px}
 <div class="card">
   <h2>Your categories</h2>
   <div id="cats"></div>
-  <div class="row"><button class="sec sm" id="exportBtn">Show export text</button><button class="sec sm" id="clearAll">Delete everything</button></div>
+  <div class="row"><button class="sec sm" id="mergeBtn">Merge categories…</button><button class="sec sm" id="exportBtn">Show export text</button><button class="sec sm" id="clearAll">Delete everything</button></div>
   <textarea id="exportBox" style="display:none" readonly></textarea>
   <div class="mute" id="status">Connecting to saved data…</div><div class="mute">Your prompts are saved automatically to your artifact and reload each visit. Export is an extra backup.</div>
 </div>
 </main>
 
+<div id="modal"><div class="box"><div id="mTitle" style="font-weight:bold;margin-bottom:8px"></div><div id="mBody"></div><div class="btns" id="mBtns"></div></div></div>
 <script>
 let data={};   // {category:[prompts]}
 let used={};   // {category:[indexes used]}
@@ -141,24 +145,70 @@ function render(){
       r.innerHTML=`<span>${esc(p)}</span><button class="sec sm" data-a="edit" data-i="${i}">Edit</button><button class="sec sm" data-a="rm" data-i="${i}">✕</button>`;
       d.appendChild(r);
     });
-    d.addEventListener('click',e=>{
+    d.addEventListener('click',async e=>{
       const b=e.target.closest('button');if(!b)return;
       e.preventDefault();
       const a=b.dataset.a,i=+b.dataset.i;
-      if(a==='del'){if(confirm('Delete category "'+n+'"?')){delete data[n];done()}}
-      else if(a==='ren'){const v=prompt('New name',n);if(v&&v.trim()&&v!==n){const t=v.trim();data[t]=(data[t]||[]).concat(data[n]);delete data[n];done()}}
-      else if(a==='edit'){const v=prompt('Edit prompt',data[n][i]);if(v&&v.trim()){data[n][i]=v.trim();done()}}
+      if(a==='del'){if(await askYes('Delete category','Delete "'+n+'" and all its prompts?','Delete')){delete data[n];done()}}
+      else if(a==='ren'){const v=await askText('New category name',n);if(v&&v.trim()){const t=(Object.keys(data).find(k=>norm(k)===norm(v))||v.trim().replace(/\s+/g,' '));if(t!==n){mergeCats([n,...(data[t]&&t!==n?[t]:[])],t)}}}
+      else if(a==='edit'){const v=await askText('Edit prompt',data[n][i]);if(v&&v.trim()){data[n][i]=v.trim();done()}}
       else if(a==='rm'){data[n].splice(i,1);if(!data[n].length)delete data[n];done()}
       function done(){used={};save();render()}
     });
     box.appendChild(d);
   });
 }
+function modal(title,bodyHtml,buttons){
+  return new Promise(res=>{
+    $('mTitle').textContent=title;$('mBody').innerHTML=bodyHtml;
+    const bx=$('mBtns');bx.innerHTML='';
+    buttons.forEach((b,i)=>{const e=document.createElement('button');e.textContent=b.label;if(b.sec)e.className='sec';
+      e.onclick=()=>{const body=$('mBody');const v=body.querySelector('input[type=text]');const checks=[...body.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
+        $('modal').style.display='none';res({i,text:v?v.value:'',checks})};bx.appendChild(e)});
+    $('modal').style.display='flex';
+    const f=$('mBody').querySelector('input[type=text]');if(f){f.focus();f.select()}
+  });
+}
+const askText=async(title,val)=>{const r=await modal(title,'<input type="text" value="'+esc(val)+'">',[{label:'Cancel',sec:1},{label:'OK'}]);return r.i===1?r.text:null};
+const askYes=async(title,msg,yes)=>(await modal(title,esc(msg),[{label:'Cancel',sec:1},{label:yes||'OK'}])).i===1;
+function lev(a,b){const m=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=m[0];m[0]=i;for(let j=1;j<=b.length;j++){const t=m[j];m[j]=Math.min(m[j]+1,m[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return m[b.length]}
+function similarCat(name){
+  const n=norm(name);if(n.length<4)return null;
+  let best=null,bd=99;
+  Object.keys(data).forEach(k=>{const kn=norm(k);if(kn===n)return;const d=lev(n,kn);if(d<=Math.max(1,Math.floor(Math.max(n.length,kn.length)/5))&&d<bd){bd=d;best=k}});
+  return best;
+}
+async function resolveCat(name){
+  name=name.trim().replace(/\s+/g,' ');
+  if(Object.keys(data).some(k=>norm(k)===norm(name)))return name;
+  const sim=similarCat(name);
+  if(sim){const r=await modal('Similar category found','"'+esc(name)+'" looks a lot like your existing category "'+esc(sim)+'". Add to "'+esc(sim)+'" instead of creating a new category?',[{label:'Keep separate',sec:1},{label:'Add to "'+sim+'"'}]);if(r.i===1)return sim}
+  return name;
+}
+function mergeCats(names,keep){
+  const out=[],seen=new Set();
+  names.forEach(n=>(data[n]||[]).forEach(p=>{if(!seen.has(norm(p))){seen.add(norm(p));out.push(p)}}));
+  names.forEach(n=>{if(n!==keep)delete data[n]});
+  if(!names.includes(keep)){/* new name */}
+  data[keep]=out;used={};save();render();
+}
+async function mergeDialog(){
+  const names=Object.keys(data);
+  if(names.length<2){await modal('Merge categories','You need at least two categories to merge.',[{label:'OK'}]);return}
+  const r=await modal('Merge categories','<div class="mute">Tick two or more categories to combine:</div>'+names.map(n=>'<label style="display:block"><input type="checkbox" value="'+esc(n)+'"> '+esc(n)+' <span class="mute">('+data[n].length+')</span></label>').join('')+'<div class="mute" style="margin-top:8px">Name for the merged category (leave blank to use the first ticked):</div><input type="text" value="">',[{label:'Cancel',sec:1},{label:'Merge'}]);
+  if(r.i!==1)return;
+  if(r.checks.length<2){msg('Tick at least two categories to merge.');return}
+  const keep=r.text.trim().replace(/\s+/g,' ')||r.checks[0];
+  const before=r.checks.reduce((a,n)=>a+data[n].length,0);
+  mergeCats(r.checks,keep);
+  msg('Merged '+r.checks.length+' categories into "'+keep+'" ('+data[keep].length+' prompts, '+(before-data[keep].length)+' duplicates removed).');
+}
 function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 
-$('addBtn').onclick=()=>{
-  const c=$('newCat').value.trim();
+$('addBtn').onclick=async()=>{
+  let c=$('newCat').value.trim();
   if(!c){msg('Enter a category name.');return}
+  c=await resolveCat(c);
   const n=addPrompts(c,$('newPrompts').value.split(/\r?\n/));
   msg(n+' prompt(s) added'+(lastSkipped?', '+lastSkipped+' duplicate(s) skipped':'')+'.');
   $('newPrompts').value='';used={};save();render();
@@ -170,6 +220,7 @@ $('file').onchange=async e=>{
   for(const f of e.target.files){
     let cat=mode==='cat'?typed:f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();
     if(!cat){msg('Type a category name above first, or choose "file name as category".');e.target.value='';return}
+    cat=await resolveCat(cat);
     const n=addPrompts(cat,(await f.text()).split(/\r?\n/));
     out.push(n+' new into "'+(Object.keys(data).find(k=>norm(k)===norm(cat))||cat)+'"'+(lastSkipped?' ('+lastSkipped+' duplicates skipped)':''));
   }
@@ -264,12 +315,13 @@ document.querySelectorAll('#exportRow button').forEach(b=>b.onclick=async()=>{
     $('exportMsg').textContent=await saveFile(name,blob);
   }catch(e){$('exportMsg').textContent='Export failed'}
 });
+$('mergeBtn').onclick=mergeDialog;
 $('exportBtn').onclick=()=>{
   const b=$('exportBox');
   b.value=Object.keys(data).map(c=>'## '+c+'\n'+data[c].join('\n')).join('\n\n');
   b.style.display=b.style.display==='none'?'block':'none';
 };
-$('clearAll').onclick=()=>{if(confirm('Delete all categories and prompts?')){data={};used={};save();render();$('result').textContent='Cleared.'}};
+$('clearAll').onclick=async()=>{if(await askYes('Delete everything','Delete all categories and prompts?','Delete all')){data={};used={};save();render();$('result').textContent='Cleared.'}};
 render();
 (async()=>{try{
   const d=await claude.use('desktop');if(!d||!d.install)return;
