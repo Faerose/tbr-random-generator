@@ -1,7 +1,7 @@
 {
   "name": "tbr-random-generator",
   "productName": "TBR Random Generator",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Random prompt generator for your TBR list",
   "main": "main.js",
   "author": "Faerose",
@@ -17,13 +17,30 @@
   "build": {
     "appId": "com.faerose.tbrrandomgenerator",
     "productName": "TBR Random Generator",
-    "files": ["main.js", "index.html", "package.json"],
-    "win": { "target": "nsis" },
+    "files": [
+      "main.js",
+      "index.html",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Faerose",
+        "repo": "tbr-random-generator",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
   }
 }

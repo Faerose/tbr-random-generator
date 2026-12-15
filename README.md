@@ -18,3 +18,9 @@ Windows may show a SmartScreen warning because the app is not code-signed: choos
 To build locally on Windows: `npm install` then `npm run dist` (output in `dist/`). To run without installing: `npm install` then `npm start`.
 
 In the desktop app, prompts are saved on your computer in the app's local storage.
+
+## Updates
+
+The installed app checks GitHub Releases for a newer version when it starts (and via Help > Check for updates), downloads it, and offers to restart. Your prompts are kept. The repository must be public for this to work.
+
+To ship an update: bump `version` in `package.json`, push, then run the "Build Windows installer" workflow. It publishes a release tagged `v<version>` with the installer and `latest.yml`.
