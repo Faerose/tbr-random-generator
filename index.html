@@ -202,22 +202,30 @@ $('gen').onclick=()=>{
   else $('result').innerHTML='<ol style="text-align:left;font-size:1.1rem;margin:0">'+picks.map(x=>'<li>'+esc(x.p)+' <span class="mute">('+esc(x.c)+')</span></li>').join('')+'</ol>'+short;
 };
 
-function pullText(){return lastPicks.map((x,i)=>(i+1)+'. '+x.p+'  ['+x.c+']').join('\n')+'\n'}
+function pullText(){return lastPicks.map((x,i)=>(i+1)+'. '+x.p+' — '+x.c).join('\n')+'\n'}
 function pullCanvas(){
   const W=900,pad=40,lh=30,fs=22;
   const c=document.createElement('canvas'),g=c.getContext('2d');
   g.font=fs+'px Georgia, serif';
+  const F=[fs+'px Georgia, serif','italic '+fs+'px Georgia, serif'],COL=['#2b2420','#7a6e66'];
   const lines=[];
   lastPicks.forEach((x,i)=>{
-    const words=((i+1)+'. '+x.p).split(' ');let cur='';
-    words.forEach(w=>{const t=cur?cur+' '+w:w;if(g.measureText(t).width>W-2*pad&&cur){lines.push([cur,0]);cur='    '+w}else cur=t});
-    lines.push([cur,0]);lines.push(['      '+x.c,1]);
+    const toks=[];
+    ((i+1)+'. '+x.p).split(' ').forEach(w=>toks.push([w,0]));
+    toks.push(['\u2014',1]);x.c.split(' ').forEach(w=>toks.push([w,1]));
+    let cur=[],wd=0;const sp=g.measureText(' ').width;
+    toks.forEach(([w,k])=>{
+      g.font=F[k];const tw=g.measureText(w).width;
+      if(cur.length&&wd+sp+tw>W-2*pad-(lines.length||cur.length?0:0)){lines.push(cur);cur=[];wd=0}
+      cur.push([w,k,tw]);wd+=(cur.length>1?sp:0)+tw;
+    });
+    lines.push(cur);
   });
   c.width=W;c.height=pad*2+70+lines.length*lh;
   g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
   g.fillStyle='#8b3a62';g.font='bold 30px Georgia, serif';g.fillText('My TBR pull',pad,pad+30);
   let y=pad+80;
-  lines.forEach(([t,sub])=>{g.font=(sub?'italic 18px':fs+'px')+' Georgia, serif';g.fillStyle=sub?'#7a6e66':'#2b2420';g.fillText(t,pad,y);y+=lh});
+  lines.forEach(ln=>{let x=pad;ln.forEach(([w,k,tw])=>{g.font=F[k];g.fillStyle=COL[k];g.fillText(w,x,y);x+=tw+g.measureText(' ').width});y+=lh});
   return c;
 }
 function makePdf(canvas){
