@@ -66,10 +66,10 @@ textarea{min-height:90px}
 <div class="card">
   <h2>Add prompts</h2>
   <div class="row">
-    <input type="text" id="newCat" class="grow" placeholder="Category name (new or existing)" list="catList">
+    <input type="text" spellcheck="true" id="newCat" class="grow" placeholder="Category name (new or existing)" list="catList">
     <datalist id="catList"></datalist>
   </div>
-  <textarea id="newPrompts" placeholder="Type or paste prompts, one per line"></textarea>
+  <textarea spellcheck="true" id="newPrompts" placeholder="Type or paste prompts, one per line"></textarea>
   <div class="row"><button id="addBtn">Add to category</button></div>
   <hr style="border:0;border-top:1px solid var(--line)">
   <div class="row">
@@ -87,7 +87,7 @@ textarea{min-height:90px}
   <h2>Your categories</h2>
   <div id="cats"></div>
   <div class="row"><button class="sec sm" id="mergeBtn">Merge categories…</button><button class="sec sm" id="exportBtn">Show export text</button><button class="sec sm" id="clearAll">Delete everything</button></div>
-  <textarea id="exportBox" style="display:none" readonly></textarea>
+  <textarea spellcheck="false" id="exportBox" style="display:none" readonly></textarea>
   <div class="mute" id="status">Connecting to saved data…</div><div class="mute">Your prompts are saved automatically to your artifact and reload each visit. Export is an extra backup.</div>
 </div>
 </main>
@@ -174,7 +174,7 @@ function modal(title,bodyHtml,buttons){
     const f=$('mBody').querySelector('input[type=text]');if(f){f.focus();f.select()}
   });
 }
-const askText=async(title,val)=>{const r=await modal(title,'<input type="text" value="'+esc(val)+'">',[{label:'Cancel',sec:1},{label:'OK'}]);return r.i===1?r.text:null};
+const askText=async(title,val)=>{const r=await modal(title,'<input type="text" spellcheck="true" value="'+esc(val)+'">',[{label:'Cancel',sec:1},{label:'OK'}]);return r.i===1?r.text:null};
 const askYes=async(title,msg,yes)=>(await modal(title,esc(msg),[{label:'Cancel',sec:1},{label:yes||'OK'}])).i===1;
 function lev(a,b){const m=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=m[0];m[0]=i;for(let j=1;j<=b.length;j++){const t=m[j];m[j]=Math.min(m[j]+1,m[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return m[b.length]}
 function similarCat(name){

@@ -10,7 +10,24 @@ function createWindow() {
     width: 900,
     height: 800,
     title: 'TBR Random Generator',
-    webPreferences: { contextIsolation: true, nodeIntegration: false }
+    webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: true }
+  });
+  win.webContents.on('context-menu', (_e, params) => {
+    const items = [];
+    if (params.misspelledWord) {
+      params.dictionarySuggestions.slice(0, 6).forEach(sug =>
+        items.push({ label: sug, click: () => win.webContents.replaceMisspelling(sug) }));
+      if (!params.dictionarySuggestions.length) items.push({ label: 'No suggestions', enabled: false });
+      items.push({ type: 'separator' });
+      items.push({ label: 'Add to dictionary', click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord) });
+      items.push({ type: 'separator' });
+    }
+    if (params.isEditable) {
+      items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' });
+    } else if (params.selectionText) {
+      items.push({ role: 'copy' });
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
   });
   win.loadFile(path.join(__dirname, 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -64,6 +81,7 @@ function buildMenu() {
 }
 
 app.whenReady().then(() => {
+  try { const l = app.getLocale() || 'en-US'; const avail = require('electron').session.defaultSession.availableSpellCheckerLanguages; require('electron').session.defaultSession.setSpellCheckerLanguages(avail.includes(l) ? [l] : (avail.includes('en-US') ? ['en-US'] : [])); } catch (e) {}
   createWindow();
   buildMenu();
   setupUpdater();
