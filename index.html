@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TBR Random Generator</title>
+<meta name="claude:search" content="A to-be-read (TBR) random prompt generator. You add categories and reading prompts by typing, pasting, or uploading text files, then press Generate to get a random prompt from one category or all of them. Also known as a reading challenge or book prompt randomizer.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#faf6f1;--card:#fff;--ink:#2b2420;--mute:#7a6e66;--acc:#8b3a62;--line:#e6dcd2}
+@media(prefers-color-scheme:dark){:root{--bg:#1e1a1c;--card:#2a2427;--ink:#f1e9e4;--mute:#a89b94;--acc:#d27aa4;--line:#41383c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,serif}
+main{max-width:760px;margin:0 auto;padding:20px}
+h1{margin:.2em 0}h2{margin:0 0 .6em;font-size:1.1rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px 0}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer}
+button.sec{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+button.sm{padding:3px 8px;font-size:.85rem}
+select,input[type=text],textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;width:100%}
+textarea{min-height:90px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.row>*{flex:0 0 auto}.row>.grow{flex:1 1 180px}
+#result{font-size:1.5rem;text-align:center;padding:28px 12px;min-height:90px;border:2px dashed var(--line);border-radius:10px;margin:12px 0}
+#result small{display:block;color:var(--mute);font-size:.85rem;margin-top:6px}
+.cat{border-top:1px solid var(--line);padding:8px 0}
+.cat summary{cursor:pointer;display:flex;gap:8px;align-items:center}
+.cat summary .name{flex:1;font-weight:bold}
+.p{display:flex;gap:6px;align-items:center;padding:4px 0}
+.p span{flex:1;word-break:break-word}
+.mute{color:var(--mute);font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<h1>📚 TBR Random Generator</h1>
+<div id="installRow" style="display:none"><button class="sec sm" id="installBtn"></button></div>
+
+<div class="card">
+  <h2>Generate</h2>
+  <div class="row">
+    <select id="genCat" class="grow"></select>
+    <button id="gen">Generate!</button>
+  </div>
+  <label class="mute"><input type="checkbox" id="noRepeat"> Don't repeat prompts until all are used</label>
+  <div id="result">Add some prompts below, then press Generate.</div>
+</div>
+
+<div class="card">
+  <h2>Add prompts</h2>
+  <div class="row">
+    <input type="text" id="newCat" class="grow" placeholder="Category name (new or existing)" list="catList">
+    <datalist id="catList"></datalist>
+  </div>
+  <textarea id="newPrompts" placeholder="Type or paste prompts, one per line"></textarea>
+  <div class="row"><button id="addBtn">Add to category</button></div>
+  <hr style="border:0;border-top:1px solid var(--line)">
+  <div class="row">
+    <input type="file" id="file" accept=".txt,.text,.md,.csv" multiple>
+  </div>
+  <div class="row mute">
+    <label><input type="radio" name="fmode" value="name" checked> Use file name as category</label>
+    <label><input type="radio" name="fmode" value="cat"> Add to the category typed above</label>
+  </div>
+  <div class="mute">Files: one prompt per line. A line like <code>Category: prompt</code> is not special — use one file per category.</div>
+  <div id="msg" class="mute" style="margin-top:6px"></div>
+</div>
+
+<div class="card">
+  <h2>Your categories</h2>
+  <div id="cats"></div>
+  <div class="row"><button class="sec sm" id="exportBtn">Show export text</button><button class="sec sm" id="clearAll">Delete everything</button></div>
+  <textarea id="exportBox" style="display:none" readonly></textarea>
+  <div class="mute" id="status">Connecting to saved data…</div><div class="mute">Your prompts are saved automatically to your artifact and reload each visit. Export is an extra backup.</div>
+</div>
+</main>
+
+<script>
+let data={};   // {category:[prompts]}
+let used={};   // {category:[indexes used]}
+const KEY='tbr-generator-v1';
+const $=id=>document.getElementById(id);
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.data)data=s.data}catch(e){}
+let dbDoc=null,dbReady=false;
+function save(){try{localStorage.setItem(KEY,JSON.stringify({data}))}catch(e){}
+  if(dbDoc&&dbReady)dbDoc.set({json:JSON.stringify(data)}).then(()=>setStatus('Saved ✓')).catch(()=>setStatus('Could not save online (kept in this browser)'));}
+function setStatus(t){const e=$('status');if(e)e.textContent=t}
+(async()=>{
+  try{
+    const db=await claude.use('db');
+    if(!db){setStatus('Online saving unavailable — saved in this browser only');return}
+    dbDoc=db.doc('tbr/state');
+    const snap=await dbDoc.get();
+    if(snap.exists&&snap.data().json){
+      data=JSON.parse(snap.data().json);
+      try{localStorage.setItem(KEY,JSON.stringify({data}))}catch(e){}
+      dbReady=true;render();setStatus('Loaded saved prompts ✓');
+    }else if(!snap.metadata||!snap.metadata.fromCache){
+      dbReady=true;if(Object.keys(data).length)save();else setStatus('Ready — your prompts will be saved automatically');
+    }else{setStatus('Could not reach saved data; not overwriting')}
+  }catch(e){setStatus('Online saving unavailable — saved in this browser only')}
+})();
+function msg(t){$('msg').textContent=t}
+function addPrompts(cat,lines){
+  cat=cat.trim();if(!cat)return 0;
+  const list=data[cat]=data[cat]||[];let n=0;
+  for(let l of lines){l=l.trim();if(l&&!list.includes(l)){list.push(l);n++}}
+  if(!list.length)delete data[cat];
+  return n;
+}
+function render(){
+  const names=Object.keys(data);
+  const cur=$('genCat').value;
+  $('genCat').innerHTML='<option value="">🎲 All categories</option>'+names.map(n=>`<option>${esc(n)}</option>`).join('');
+  if(names.includes(cur))$('genCat').value=cur;
+  $('catList').innerHTML=names.map(n=>`<option value="${esc(n)}">`).join('');
+  const box=$('cats');box.innerHTML='';
+  if(!names.length){box.innerHTML='<div class="mute">No categories yet.</div>';return}
+  names.forEach(n=>{
+    const d=document.createElement('details');d.className='cat';
+    d.innerHTML=`<summary><span class="name">${esc(n)} <span class="mute">(${data[n].length})</span></span>
+      <button class="sec sm" data-a="ren">Rename</button><button class="sec sm" data-a="del">Delete</button></summary>`;
+    data[n].forEach((p,i)=>{
+      const r=document.createElement('div');r.className='p';
+      r.innerHTML=`<span>${esc(p)}</span><button class="sec sm" data-a="edit" data-i="${i}">Edit</button><button class="sec sm" data-a="rm" data-i="${i}">✕</button>`;
+      d.appendChild(r);
+    });
+    d.addEventListener('click',e=>{
+      const b=e.target.closest('button');if(!b)return;
+      e.preventDefault();
+      const a=b.dataset.a,i=+b.dataset.i;
+      if(a==='del'){if(confirm('Delete category "'+n+'"?')){delete data[n];done()}}
+      else if(a==='ren'){const v=prompt('New name',n);if(v&&v.trim()&&v!==n){const t=v.trim();data[t]=(data[t]||[]).concat(data[n]);delete data[n];done()}}
+      else if(a==='edit'){const v=prompt('Edit prompt',data[n][i]);if(v&&v.trim()){data[n][i]=v.trim();done()}}
+      else if(a==='rm'){data[n].splice(i,1);if(!data[n].length)delete data[n];done()}
+      function done(){used={};save();render()}
+    });
+    box.appendChild(d);
+  });
+}
+function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+$('addBtn').onclick=()=>{
+  const c=$('newCat').value.trim();
+  if(!c){msg('Enter a category name.');return}
+  const n=addPrompts(c,$('newPrompts').value.split(/\r?\n/));
+  msg(n+' prompt(s) added to "'+c+'".');
+  $('newPrompts').value='';used={};save();render();
+};
+$('file').onchange=async e=>{
+  const mode=document.querySelector('input[name=fmode]:checked').value;
+  const typed=$('newCat').value.trim();
+  const out=[];
+  for(const f of e.target.files){
+    let cat=mode==='cat'?typed:f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();
+    if(!cat){msg('Type a category name above first, or choose "file name as category".');e.target.value='';return}
+    const n=addPrompts(cat,(await f.text()).split(/\r?\n/));
+    out.push(n+' into "'+cat+'"');
+  }
+  msg('Loaded: '+out.join('; '));
+  e.target.value='';used={};save();render();
+};
+$('gen').onclick=()=>{
+  const sel=$('genCat').value;
+  let pool=[];
+  (sel?[sel]:Object.keys(data)).forEach(c=>(data[c]||[]).forEach(p=>pool.push({c,p})));
+  if(!pool.length){$('result').textContent='No prompts yet — add some below.';return}
+  if($('noRepeat').checked){
+    const k=sel||'*';const u=used[k]=used[k]||[];
+    let fresh=pool.filter(x=>!u.includes(x.c+'\u0000'+x.p));
+    if(!fresh.length){used[k]=[];fresh=pool;}
+    pool=fresh;
+  }
+  const pick=pool[Math.floor(Math.random()*pool.length)];
+  if($('noRepeat').checked){(used[sel||'*']=used[sel||'*']||[]).push(pick.c+'\u0000'+pick.p)}
+  $('result').innerHTML=esc(pick.p)+'<small>'+esc(pick.c)+'</small>';
+};
+$('exportBtn').onclick=()=>{
+  const b=$('exportBox');
+  b.value=Object.keys(data).map(c=>'## '+c+'\n'+data[c].join('\n')).join('\n\n');
+  b.style.display=b.style.display==='none'?'block':'none';
+};
+$('clearAll').onclick=()=>{if(confirm('Delete all categories and prompts?')){data={};used={};save();render();$('result').textContent='Cleared.'}};
+render();
+(async()=>{try{
+  const d=await claude.use('desktop');if(!d||!d.install)return;
+  const b=$('installBtn'),st=await d.install.state();
+  if(st==='available'){b.textContent='Install as desktop app';b.onclick=()=>d.install.request();$('installRow').style.display='block'}
+  else if(st==='installed'&&d.install.open){b.textContent='Open desktop app';b.onclick=()=>d.install.open();$('installRow').style.display='block'}
+}catch(e){}})();
+</script>
+</body>
+</html>
