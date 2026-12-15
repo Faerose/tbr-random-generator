@@ -1,7 +1,7 @@
 {
   "name": "tbr-random-generator",
   "productName": "TBR Random Generator",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Random prompt generator for your TBR list",
   "main": "main.js",
   "author": "Faerose",
@@ -23,7 +23,8 @@
       "package.json"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "artifactName": "TBR-Random-Generator-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,

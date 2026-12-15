@@ -29,4 +29,4 @@ jobs:
         run: |
           VER=$(node -p "require('./package.json').version")
           TAG="v$VER"
-          gh release create "$TAG" "dist/TBR Random Generator Setup $VER.exe" "dist/TBR Random Generator Setup $VER.exe.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title "$TAG" --notes "Windows installer for TBR Random Generator"
+          gh release create "$TAG" "dist/TBR-Random-Generator-Setup-$VER.exe" "dist/TBR-Random-Generator-Setup-$VER.exe.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title "$TAG" --notes "Windows installer for TBR Random Generator"
