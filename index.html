@@ -103,10 +103,17 @@ function setStatus(t){const e=$('status');if(e)e.textContent=t}
   }catch(e){setStatus('Online saving unavailable — saved in this browser only')}
 })();
 function msg(t){$('msg').textContent=t}
+const norm=t=>t.trim().replace(/\s+/g,' ').toLowerCase();
+let lastSkipped=0;
 function addPrompts(cat,lines){
-  cat=cat.trim();if(!cat)return 0;
-  const list=data[cat]=data[cat]||[];let n=0;
-  for(let l of lines){l=l.trim();if(l&&!list.includes(l)){list.push(l);n++}}
+  cat=cat.trim().replace(/\s+/g,' ');if(!cat)return 0;
+  const existing=Object.keys(data).find(k=>norm(k)===norm(cat));
+  if(existing)cat=existing;
+  const list=data[cat]=data[cat]||[];
+  const seen=new Set(list.map(norm));let n=0;lastSkipped=0;
+  for(let l of lines){l=l.trim().replace(/\s+/g,' ');if(!l)continue;
+    if(seen.has(norm(l))){lastSkipped++;continue}
+    seen.add(norm(l));list.push(l);n++}
   if(!list.length)delete data[cat];
   return n;
 }
@@ -145,7 +152,7 @@ $('addBtn').onclick=()=>{
   const c=$('newCat').value.trim();
   if(!c){msg('Enter a category name.');return}
   const n=addPrompts(c,$('newPrompts').value.split(/\r?\n/));
-  msg(n+' prompt(s) added to "'+c+'".');
+  msg(n+' prompt(s) added'+(lastSkipped?', '+lastSkipped+' duplicate(s) skipped':'')+'.');
   $('newPrompts').value='';used={};save();render();
 };
 $('file').onchange=async e=>{
@@ -156,7 +163,7 @@ $('file').onchange=async e=>{
     let cat=mode==='cat'?typed:f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();
     if(!cat){msg('Type a category name above first, or choose "file name as category".');e.target.value='';return}
     const n=addPrompts(cat,(await f.text()).split(/\r?\n/));
-    out.push(n+' into "'+cat+'"');
+    out.push(n+' new into "'+(Object.keys(data).find(k=>norm(k)===norm(cat))||cat)+'"'+(lastSkipped?' ('+lastSkipped+' duplicates skipped)':''));
   }
   msg('Loaded: '+out.join('; '));
   e.target.value='';used={};save();render();
