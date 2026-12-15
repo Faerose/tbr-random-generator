@@ -38,8 +38,10 @@ textarea{min-height:90px}
 
 <div class="card">
   <h2>Generate</h2>
+  <div class="mute">Pull from (tick one or more; none ticked = all):</div>
+  <div id="genCats" class="row"></div>
   <div class="row">
-    <select id="genCat" class="grow"></select>
+    <label>How many prompts? <input type="number" id="genCount" min="1" max="100" value="1" style="width:5em;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg)"></label>
     <button id="gen">Generate!</button>
   </div>
   <label class="mute"><input type="checkbox" id="noRepeat"> Don't repeat prompts until all are used</label>
@@ -110,9 +112,8 @@ function addPrompts(cat,lines){
 }
 function render(){
   const names=Object.keys(data);
-  const cur=$('genCat').value;
-  $('genCat').innerHTML='<option value="">🎲 All categories</option>'+names.map(n=>`<option>${esc(n)}</option>`).join('');
-  if(names.includes(cur))$('genCat').value=cur;
+  const checked=new Set([...document.querySelectorAll('#genCats input:checked')].map(i=>i.value));
+  $('genCats').innerHTML=names.map(n=>`<label class="mute" style="border:1px solid var(--line);border-radius:16px;padding:2px 10px"><input type="checkbox" value="${esc(n)}"${checked.has(n)?' checked':''}> ${esc(n)}</label>`).join('')||'<span class="mute">No categories yet.</span>';
   $('catList').innerHTML=names.map(n=>`<option value="${esc(n)}">`).join('');
   const box=$('cats');box.innerHTML='';
   if(!names.length){box.innerHTML='<div class="mute">No categories yet.</div>';return}
@@ -161,19 +162,28 @@ $('file').onchange=async e=>{
   e.target.value='';used={};save();render();
 };
 $('gen').onclick=()=>{
-  const sel=$('genCat').value;
+  const sel=[...document.querySelectorAll('#genCats input:checked')].map(i=>i.value);
+  const cats=sel.length?sel:Object.keys(data);
   let pool=[];
-  (sel?[sel]:Object.keys(data)).forEach(c=>(data[c]||[]).forEach(p=>pool.push({c,p})));
+  cats.forEach(c=>(data[c]||[]).forEach(p=>pool.push({c,p})));
   if(!pool.length){$('result').textContent='No prompts yet — add some below.';return}
-  if($('noRepeat').checked){
-    const k=sel||'*';const u=used[k]=used[k]||[];
-    let fresh=pool.filter(x=>!u.includes(x.c+'\u0000'+x.p));
-    if(!fresh.length){used[k]=[];fresh=pool;}
-    pool=fresh;
+  let n=Math.max(1,Math.min(100,parseInt($('genCount').value)||1));
+  const key=cats.slice().sort().join('\u0001');
+  const rep=$('noRepeat').checked;
+  const u=used[key]=used[key]||[];
+  const id=x=>x.c+'\u0000'+x.p;
+  const picks=[];
+  const draw=list=>{while(picks.length<n&&list.length){picks.push(list.splice(Math.floor(Math.random()*list.length),1)[0])}};
+  let fresh=rep?pool.filter(x=>!u.includes(id(x))):pool.slice();
+  draw(fresh);
+  if(rep&&picks.length<n){ // all used up: start a new round for the rest
+    used[key]=[];
+    draw(pool.filter(x=>!picks.includes(x)));
   }
-  const pick=pool[Math.floor(Math.random()*pool.length)];
-  if($('noRepeat').checked){(used[sel||'*']=used[sel||'*']||[]).push(pick.c+'\u0000'+pick.p)}
-  $('result').innerHTML=esc(pick.p)+'<small>'+esc(pick.c)+'</small>';
+  if(rep)picks.forEach(x=>used[key].push(id(x)));
+  const short=picks.length<n?`<small>Only ${picks.length} prompt(s) available.</small>`:'';
+  if(picks.length===1){$('result').innerHTML=esc(picks[0].p)+'<small>'+esc(picks[0].c)+'</small>'+short}
+  else $('result').innerHTML='<ol style="text-align:left;font-size:1.1rem;margin:0">'+picks.map(x=>'<li>'+esc(x.p)+' <span class="mute">('+esc(x.c)+')</span></li>').join('')+'</ol>'+short;
 };
 $('exportBtn').onclick=()=>{
   const b=$('exportBox');
