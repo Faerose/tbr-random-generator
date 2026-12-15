@@ -8,3 +8,13 @@ A single-page web app (`index.html`) for a to-be-read random prompt generator.
 - Data is saved in the browser (localStorage). Inside Claude's artifact viewer it is also saved to the artifact's online storage.
 
 Open `index.html` in a browser to use it.
+
+## Windows app
+
+Download the installer (`TBR Random Generator Setup 1.0.0.exe`) from the repo's **Releases** page, or from the **Actions** tab (run "Build Windows installer", then download the `windows-installer` artifact). Run it to install; a Start menu and desktop shortcut are created.
+
+Windows may show a SmartScreen warning because the app is not code-signed: choose "More info" then "Run anyway".
+
+To build locally on Windows: `npm install` then `npm run dist` (output in `dist/`). To run without installing: `npm install` then `npm start`.
+
+In the desktop app, prompts are saved on your computer in the app's local storage.
