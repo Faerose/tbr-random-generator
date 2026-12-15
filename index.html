@@ -46,6 +46,13 @@ textarea{min-height:90px}
   </div>
   <label class="mute"><input type="checkbox" id="noRepeat"> Don't repeat prompts until all are used</label>
   <div id="result">Add some prompts below, then press Generate.</div>
+  <div class="row" id="exportRow" style="display:none;justify-content:center">
+    <span class="mute">Export this pull:</span>
+    <button class="sec sm" data-fmt="txt">TXT</button>
+    <button class="sec sm" data-fmt="pdf">PDF</button>
+    <button class="sec sm" data-fmt="png">PNG</button>
+    <span class="mute" id="exportMsg"></span>
+  </div>
 </div>
 
 <div class="card">
@@ -105,6 +112,7 @@ function setStatus(t){const e=$('status');if(e)e.textContent=t}
 function msg(t){$('msg').textContent=t}
 const norm=t=>t.trim().replace(/\s+/g,' ').toLowerCase();
 let lastSkipped=0;
+let lastPicks=[];
 function addPrompts(cat,lines){
   cat=cat.trim().replace(/\s+/g,' ');if(!cat)return 0;
   const existing=Object.keys(data).find(k=>norm(k)===norm(cat));
@@ -188,10 +196,66 @@ $('gen').onclick=()=>{
     draw(pool.filter(x=>!picks.includes(x)));
   }
   if(rep)picks.forEach(x=>used[key].push(id(x)));
+  lastPicks=picks.map(x=>({c:x.c,p:x.p}));$('exportRow').style.display='flex';$('exportMsg').textContent='';
   const short=picks.length<n?`<small>Only ${picks.length} prompt(s) available.</small>`:'';
   if(picks.length===1){$('result').innerHTML=esc(picks[0].p)+'<small>'+esc(picks[0].c)+'</small>'+short}
   else $('result').innerHTML='<ol style="text-align:left;font-size:1.1rem;margin:0">'+picks.map(x=>'<li>'+esc(x.p)+' <span class="mute">('+esc(x.c)+')</span></li>').join('')+'</ol>'+short;
 };
+
+function pullText(){return lastPicks.map((x,i)=>(i+1)+'. '+x.p+'  ['+x.c+']').join('\n')+'\n'}
+function pullCanvas(){
+  const W=900,pad=40,lh=30,fs=22;
+  const c=document.createElement('canvas'),g=c.getContext('2d');
+  g.font=fs+'px Georgia, serif';
+  const lines=[];
+  lastPicks.forEach((x,i)=>{
+    const words=((i+1)+'. '+x.p).split(' ');let cur='';
+    words.forEach(w=>{const t=cur?cur+' '+w:w;if(g.measureText(t).width>W-2*pad&&cur){lines.push([cur,0]);cur='    '+w}else cur=t});
+    lines.push([cur,0]);lines.push(['      '+x.c,1]);
+  });
+  c.width=W;c.height=pad*2+70+lines.length*lh;
+  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+  g.fillStyle='#8b3a62';g.font='bold 30px Georgia, serif';g.fillText('My TBR pull',pad,pad+30);
+  let y=pad+80;
+  lines.forEach(([t,sub])=>{g.font=(sub?'italic 18px':fs+'px')+' Georgia, serif';g.fillStyle=sub?'#7a6e66':'#2b2420';g.fillText(t,pad,y);y+=lh});
+  return c;
+}
+function makePdf(canvas){
+  const jpg=Uint8Array.from(atob(canvas.toDataURL('image/jpeg',0.92).split(',')[1]),ch=>ch.charCodeAt(0));
+  const w=canvas.width*0.75,h=canvas.height*0.75,enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const add=b=>{if(typeof b==='string')b=enc.encode(b);parts.push(b);len+=b.length};
+  add('%PDF-1.4\n');
+  const obj=(n,body)=>{offs[n]=len;add(n+' 0 obj\n'+body+'\nendobj\n')};
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+w+' '+h+'] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+  offs[4]=len;add('4 0 obj\n<< /Type /XObject /Subtype /Image /Width '+canvas.width+' /Height '+canvas.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpg.length+' >>\nstream\n');add(jpg);add('\nendstream\nendobj\n');
+  const cs='q '+w+' 0 0 '+h+' 0 0 cm /Im0 Do Q';
+  obj(5,'<< /Length '+cs.length+' >>\nstream\n'+cs+'\nendstream');
+  const xr=len;let x='xref\n0 6\n0000000000 65535 f \n';
+  for(let n=1;n<=5;n++)x+=String(offs[n]).padStart(10,'0')+' 00000 n \n';
+  add(x+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF');
+  return new Blob(parts,{type:'application/pdf'});
+}
+async function saveFile(name,blob){
+  try{
+    const d=await claude.use('downloads');
+    if(d){await d.save({filename:name,data:blob});return 'Saved'}
+  }catch(e){if(e&&e.code==='declined')return 'Cancelled'}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  return 'Saved to your downloads';
+}
+document.querySelectorAll('#exportRow button').forEach(b=>b.onclick=async()=>{
+  if(!lastPicks.length)return;
+  const f=b.dataset.fmt,name='tbr-pull.'+f;let blob;
+  try{
+    if(f==='txt')blob=new Blob([pullText()],{type:'text/plain'});
+    else if(f==='png')blob=await new Promise(r=>pullCanvas().toBlob(r,'image/png'));
+    else blob=makePdf(pullCanvas());
+    $('exportMsg').textContent=await saveFile(name,blob);
+  }catch(e){$('exportMsg').textContent='Export failed'}
+});
 $('exportBtn').onclick=()=>{
   const b=$('exportBox');
   b.value=Object.keys(data).map(c=>'## '+c+'\n'+data[c].join('\n')).join('\n\n');
