@@ -330,33 +330,44 @@ $('clearAll').onclick=async()=>{if(await askYes('Delete everything','Delete all 
 
 // ---- appearance ----
 const FONTS=[['Georgia (default)','Georgia,serif'],['Times New Roman','"Times New Roman",serif'],['Arial','Arial,Helvetica,sans-serif'],['Verdana','Verdana,sans-serif'],['Trebuchet MS','"Trebuchet MS",sans-serif'],['Segoe UI / system','system-ui,"Segoe UI",sans-serif'],['Courier New','"Courier New",monospace'],['Comic Sans','"Comic Sans MS","Comic Neue",cursive']];
-const PRESETS={
-  'Rose':{bg:'#faf6f1',card:'#ffffff',ink:'#2b2420',acc:'#8b3a62'},
-  'Night':{bg:'#1e1a1c',card:'#2a2427',ink:'#f1e9e4',acc:'#d27aa4'},
-  'Sepia':{bg:'#f3e8d3',card:'#fbf3e2',ink:'#3b2f1e',acc:'#9a5b13'},
-  'Ocean':{bg:'#eaf3f8',card:'#ffffff',ink:'#17324a',acc:'#1f7aa8'},
-  'Forest':{bg:'#edf3ea',card:'#fbfdf9',ink:'#1f3320',acc:'#2f7d46'},
-  'Midnight':{bg:'#10131c',card:'#1a1f2d',ink:'#e6e9f2',acc:'#7aa2ff'}
+const P=(bg,card,ink,acc)=>({bg,card,ink,acc});
+const STYLES={
+  Rose:{light:P('#faf6f1','#ffffff','#2b2420','#8b3a62'),dark:P('#1e1a1c','#2a2427','#f1e9e4','#d27aa4')},
+  Sepia:{light:P('#f3e8d3','#fbf3e2','#3b2f1e','#9a5b13'),dark:P('#241c12','#31271a','#efe2c8','#e0a050')},
+  Ocean:{light:P('#eaf3f8','#ffffff','#17324a','#1f7aa8'),dark:P('#0e1b26','#16293a','#dcebf5','#5cb8e6')},
+  Forest:{light:P('#edf3ea','#fbfdf9','#1f3320','#2f7d46'),dark:P('#121c14','#1b2a1d','#dcebdc','#6fcf8b')},
+  Indigo:{light:P('#eef0fb','#ffffff','#1d2150','#4a55d6'),dark:P('#10131c','#1a1f2d','#e6e9f2','#7aa2ff')},
+  Mono:{light:P('#f2f2f2','#ffffff','#1a1a1a','#444444'),dark:P('#161616','#222222','#eeeeee','#bbbbbb')}
 };
-const THEME_KEY='tbr-theme-v1';
-let theme=null; // null = default; else {font,size,bg,card,ink,acc}
+const THEME_KEY='tbr-theme-v2';
+const mq=window.matchMedia?matchMedia('(prefers-color-scheme: dark)'):{matches:false};
+let theme=null; // null = default (Rose, follow system); else {style,mode,font,size,custom?:{light,dark}}
 try{theme=JSON.parse(localStorage.getItem(THEME_KEY)||'null')}catch(e){}
+if(!theme){try{ // migrate v1 theme (single palette)
+  const o=JSON.parse(localStorage.getItem('tbr-theme-v1')||'null');
+  if(o){const m=lum(o.bg||'#ffffff')<.4?'dark':'light';theme={style:o.bg?'custom':'Rose',mode:m,font:o.font,size:o.size};
+    if(o.bg){const q=P(o.bg,o.card,o.ink,o.acc);theme.custom={light:STYLES.Rose.light,dark:STYLES.Rose.dark};theme.custom[m]=q}}
+}catch(e){}}
 function lum(h){const n=parseInt(h.slice(1),16),f=v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)};return .2126*f(n>>16&255)+.7152*f(n>>8&255)+.0722*f(n&255)}
+function resolveMode(t){return !t||t.mode==='system'||!t.mode?(mq.matches?'dark':'light'):t.mode}
+function palette(t){const m=resolveMode(t);return (t&&t.style==='custom'&&t.custom?t.custom:(STYLES[(t&&t.style)||'Rose']||STYLES.Rose))[m]}
 function applyTheme(t){
   const st=document.documentElement.style;
   ['--bg','--card','--ink','--mute','--acc','--line','--acc-ink','--font'].forEach(k=>st.removeProperty(k));
   st.removeProperty('font-size');
+  document.documentElement.style.colorScheme='';
   if(!t)return;
   if(t.font)st.setProperty('--font',t.font);
   if(t.size)st.setProperty('font-size',t.size+'px');
-  if(t.bg){
-    st.setProperty('--bg',t.bg);st.setProperty('--card',t.card);st.setProperty('--ink',t.ink);st.setProperty('--acc',t.acc);
-    st.setProperty('--mute','color-mix(in srgb, '+t.ink+' 60%, '+t.bg+')');
-    st.setProperty('--line','color-mix(in srgb, '+t.ink+' 18%, '+t.bg+')');
-    st.setProperty('--acc-ink',lum(t.acc)>.45?'#111':'#fff');
-  }
+  const p=palette(t);
+  st.setProperty('--bg',p.bg);st.setProperty('--card',p.card);st.setProperty('--ink',p.ink);st.setProperty('--acc',p.acc);
+  st.setProperty('--mute','color-mix(in srgb, '+p.ink+' 60%, '+p.bg+')');
+  st.setProperty('--line','color-mix(in srgb, '+p.ink+' 18%, '+p.bg+')');
+  st.setProperty('--acc-ink',lum(p.acc)>.45?'#111':'#fff');
+  st.colorScheme=resolveMode(t);
 }
 applyTheme(theme);
+if(mq.addEventListener)mq.addEventListener('change',()=>{if(theme&&(!theme.mode||theme.mode==='system'))applyTheme(theme)});
 let themeDoc=null;
 function saveTheme(){
   try{localStorage.setItem(THEME_KEY,JSON.stringify(theme))}catch(e){}
@@ -364,24 +375,30 @@ function saveTheme(){
 }
 async function themeDialog(){
   const before=theme?JSON.parse(JSON.stringify(theme)):null;
-  const cur=Object.assign({font:FONTS[0][1],size:16},PRESETS.Rose,theme||{});
+  const cur=Object.assign({style:'Rose',mode:'system',font:FONTS[0][1],size:16},theme||{});
   let working=theme?cur:null;
-  const body='<div class="mute">Presets</div><div>'+Object.keys(PRESETS).map(n=>'<button class="sec sm pre" data-p="'+n+'"><span class="themeSw" style="background:'+PRESETS[n].acc+'"></span>'+n+'</button>').join('')+'<button class="sec sm pre" data-p="">System default</button></div>'
+  const body='<div class="mute">Color style</div><div>'+Object.keys(STYLES).map(n=>'<button class="sec sm pre" data-p="'+n+'"><span class="themeSw" style="background:'+STYLES[n].light.acc+'"></span><span class="themeSw" style="background:'+STYLES[n].dark.bg+'"></span>'+n+'</button>').join('')+'</div>'
+   +'<div class="crow"><span>Mode</span><span id="tMode">'+[['system','Follow system'],['light','Light'],['dark','Dark']].map(([v,l])=>'<label style="margin-left:8px"><input type="radio" name="tmode" value="'+v+'"> '+l+'</label>').join('')+'</span></div>'
    +'<div class="crow"><span>Font</span><select id="tFont">'+FONTS.map(f=>'<option value="'+esc(f[1])+'">'+f[0]+'</option>').join('')+'</select></div>'
    +'<div class="crow"><span>Text size</span><input type="range" id="tSize" min="12" max="24" step="1"></div>'
+   +'<div class="mute" style="margin-top:8px">Custom colors <span id="tWhich"></span> (changing one makes a custom style):</div>'
    +[['bg','Background'],['card','Panels'],['ink','Text'],['acc','Accent / buttons']].map(([k,l])=>'<div class="crow"><span>'+l+'</span><input type="color" id="t_'+k+'"></div>').join('');
   const p=modal('Appearance',body,[{label:'Cancel',sec:1},{label:'Reset to default',sec:1},{label:'Save'}]);
-  const sync=()=>{$('tFont').value=cur.font;$('tSize').value=cur.size;['bg','card','ink','acc'].forEach(k=>$('t_'+k).value=cur[k])};
-  const live=()=>{working=Object.assign({},cur);applyTheme(working)};
-  if(!theme){cur.font=FONTS[0][1]}
+  const sync=()=>{
+    $('tFont').value=cur.font;$('tSize').value=cur.size;
+    document.querySelectorAll('#tMode input').forEach(r=>r.checked=r.value===cur.mode);
+    const pal=palette(cur);['bg','card','ink','acc'].forEach(k=>$('t_'+k).value=pal[k]);
+    $('tWhich').textContent='('+resolveMode(cur)+' mode)';
+  };
+  const live=()=>{working=Object.assign({},cur);applyTheme(working);sync()};
   sync();
-  document.querySelectorAll('#mBody [data-p]').forEach(b=>b.onclick=()=>{
-    const n=b.dataset.p;
-    if(!n){working=null;applyTheme(null);return}
-    Object.assign(cur,PRESETS[n]);sync();live()});
+  document.querySelectorAll('#mBody [data-p]').forEach(b=>b.onclick=()=>{cur.style=b.dataset.p;live()});
+  document.querySelectorAll('#tMode input').forEach(r=>r.onchange=()=>{cur.mode=r.value;live()});
   $('tFont').onchange=()=>{cur.font=$('tFont').value;live()};
   $('tSize').oninput=()=>{cur.size=+$('tSize').value;live()};
-  ['bg','card','ink','acc'].forEach(k=>$('t_'+k).oninput=()=>{cur[k]=$('t_'+k).value;live()});
+  ['bg','card','ink','acc'].forEach(k=>$('t_'+k).oninput=()=>{
+    if(cur.style!=='custom'){const base=STYLES[cur.style]||STYLES.Rose;cur.custom={light:Object.assign({},base.light),dark:Object.assign({},base.dark)};cur.style='custom'}
+    cur.custom[resolveMode(cur)][k]=$('t_'+k).value;live()});
   const r=await p;
   if(r.i===2){theme=working;saveTheme()}
   else if(r.i===1){theme=null;applyTheme(null);saveTheme()}
@@ -390,7 +407,7 @@ async function themeDialog(){
 $('themeBtn').onclick=themeDialog;
 (async()=>{try{
   const db=await claude.use('db');if(!db)return;
-  themeDoc=db.doc('tbr/theme');
+  themeDoc=db.doc('tbr/theme2');
   const sn=await themeDoc.get();
   if(sn.exists&&sn.data().json){theme=JSON.parse(sn.data().json);applyTheme(theme);try{localStorage.setItem(THEME_KEY,JSON.stringify(theme))}catch(e){}}
   else if(theme&&!(sn.metadata&&sn.metadata.fromCache))saveTheme();
