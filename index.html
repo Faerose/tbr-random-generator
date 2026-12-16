@@ -41,8 +41,10 @@ textarea{min-height:90px}
 </head>
 <body>
 <main>
+<div id="view-main">
 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1>📚 TBR Random Generator</h1><button class="sec sm" id="themeBtn">🎨 Appearance</button></div>
 <div id="installRow" style="display:none"><button class="sec sm" id="installBtn"></button></div>
+<div class="row" style="margin-top:0"><button class="sec" id="goCats">🗂 Categories <span class="mute" id="catCountBadge"></span></button><button class="sec" id="goHist">📜 History <span class="mute" id="histBadge"></span></button></div>
 
 <div class="card">
   <h2>Generate</h2>
@@ -85,6 +87,9 @@ textarea{min-height:90px}
   <div id="msg" class="mute" style="margin-top:6px"></div>
 </div>
 
+</div>
+<div id="view-history" style="display:none">
+<div class="row"><button class="sec back">← Back</button><h1 style="margin:0">📜 Pull history</h1></div>
 <div class="card">
   <h2>History <span class="mute" id="histCount"></span></h2>
   <div class="mute">Every pull is saved automatically. Search by prompt, category or date.</div>
@@ -96,12 +101,16 @@ textarea{min-height:90px}
   <div id="histList"></div>
 </div>
 
+</div>
+<div id="view-cats" style="display:none">
+<div class="row"><button class="sec back">← Back</button><h1 style="margin:0">🗂 Categories</h1></div>
 <div class="card">
   <h2>Your categories</h2>
   <div id="cats"></div>
   <div class="row"><button class="sec sm" id="mergeBtn">Merge categories…</button><button class="sec sm" id="exportBtn">Show export text</button><button class="sec sm" id="clearAll">Delete everything</button></div>
   <textarea spellcheck="false" id="exportBox" style="display:none" readonly></textarea>
   <div class="mute" id="status">Connecting to saved data…</div><div class="mute">Your prompts are saved automatically to your artifact and reload each visit. Export is an extra backup.</div>
+</div>
 </div>
 </main>
 
@@ -147,7 +156,7 @@ function addPrompts(cat,lines){
   if(!list.length)delete data[cat];
   return n;
 }
-function render(){
+function render(){try{updBadges()}catch(e){}
   const names=Object.keys(data);
   const checked=new Set([...document.querySelectorAll('#genCats input:checked')].map(i=>i.value));
   $('genCats').innerHTML=names.map(n=>`<label class="mute" style="border:1px solid var(--line);border-radius:16px;padding:2px 10px"><input type="checkbox" value="${esc(n)}"${checked.has(n)?' checked':''}> ${esc(n)}</label>`).join('')||'<span class="mute">No categories yet.</span>';
@@ -425,6 +434,20 @@ async function themeDialog(){
   else if(r.i===1){theme=null;applyTheme(null);saveTheme()}
   else applyTheme(before);
 }
+
+// ---- pages ----
+const VIEWS={main:'view-main',history:'view-history',categories:'view-cats'};
+function showView(v,push){
+  if(!VIEWS[v])v='main';
+  Object.keys(VIEWS).forEach(k=>$(VIEWS[k]).style.display=k===v?'':'none');
+  window.scrollTo(0,0);
+  if(push!==false){try{history.replaceState(null,'',v==='main'?location.pathname+location.search:'#'+v)}catch(e){try{location.hash=v==='main'?'':v}catch(e2){}}}
+}
+$('goCats').onclick=()=>showView('categories');
+$('goHist').onclick=()=>showView('history');
+document.querySelectorAll('.back').forEach(b=>b.onclick=()=>showView('main'));
+window.addEventListener('hashchange',()=>showView(location.hash.slice(1),false));
+function updBadges(){$('catCountBadge').textContent='('+Object.keys(data).length+')';$('histBadge').textContent='('+pulls.length+')'}
 $('themeBtn').onclick=themeDialog;
 (async()=>{try{
   const db=await claude.use('db');if(!db)return;
@@ -459,7 +482,7 @@ function histFiltered(){
     return q.split(' ').every(w=>hay.includes(w));
   });
 }
-function renderHistory(){
+function renderHistory(){try{updBadges()}catch(e){}
   const list=histFiltered(),box=$('histList');
   $('histCount').textContent=pulls.length?'('+(list.length===pulls.length?pulls.length:list.length+' of '+pulls.length)+')':'';
   if(!pulls.length){box.innerHTML='<div class="mute" style="margin-top:8px">No pulls yet — press Generate.</div>';return}
@@ -494,6 +517,7 @@ $('hClearAll').onclick=async()=>{if(!pulls.length)return;if(await askYes('Delete
   }else if(!(sn.metadata&&sn.metadata.fromCache)){histReady=true;if(pulls.length)saveHistory()}
 }catch(e){}})();
 renderHistory();
+showView(location.hash.slice(1),false);
 render();
 (async()=>{try{
   const d=await claude.use('desktop');if(!d||!d.install)return;
