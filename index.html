@@ -97,7 +97,7 @@ textarea{min-height:90px}
     <input type="text" id="hSearch" class="grow" placeholder="Search prompts, categories, dates (e.g. fantasy, 2026-12, Dec 16)">
   </div>
   <div class="row mute">From <input type="date" id="hFrom" style="padding:4px"> to <input type="date" id="hTo" style="padding:4px">
-    <button class="sec sm" id="hClearFilter">Clear filters</button><button class="sec sm" id="hClearAll">Delete all history</button></div>
+    <button class="sec sm" id="hClearFilter">Clear filters</button><button class="sec sm" id="hExpand">Expand all</button><button class="sec sm" id="hCollapse">Collapse all</button><button class="sec sm" id="hClearAll">Delete all history</button></div>
   <div id="histList"></div>
 </div>
 
@@ -159,7 +159,7 @@ function addPrompts(cat,lines){
 function render(){try{updBadges()}catch(e){}
   const names=Object.keys(data);
   const checked=new Set([...document.querySelectorAll('#genCats input:checked')].map(i=>i.value));
-  $('genCats').innerHTML=names.map(n=>`<label class="mute" style="border:1px solid var(--line);border-radius:16px;padding:2px 10px"><input type="checkbox" value="${esc(n)}"${checked.has(n)?' checked':''}> ${esc(n)}</label>`).join('')||'<span class="mute">No categories yet.</span>';
+  $('genCats').innerHTML=names.map(n=>`<label class="mute" style="border:1px solid var(--line);border-radius:16px;padding:2px 10px"><input type="checkbox" value="${esc(n)}"${checked.has(n)?' checked':''}> ${esc(n)} <span style="opacity:.8">(${data[n].length})</span></label>`).join('')||'<span class="mute">No categories yet.</span>';
   $('catList').innerHTML=names.map(n=>`<option value="${esc(n)}">`).join('');
   const box=$('cats');box.innerHTML='';
   if(!names.length){box.innerHTML='<div class="mute">No categories yet.</div>';return}
@@ -460,7 +460,7 @@ $('themeBtn').onclick=themeDialog;
 // ---- pulls ----
 const HKEY='tbr-history-v1',HMAX=2000;
 let pulls=[];try{pulls=JSON.parse(localStorage.getItem(HKEY)||'[]')}catch(e){}
-let histDoc=null,histReady=false,histShown=30;
+let histDoc=null,histReady=false,histShown=30;const openIds=new Set();
 function saveHistory(){
   if(pulls.length>HMAX)pulls=pulls.slice(0,HMAX);
   try{localStorage.setItem(HKEY,JSON.stringify(pulls))}catch(e){}
@@ -489,10 +489,12 @@ function renderHistory(){try{updBadges()}catch(e){}
   if(!list.length){box.innerHTML='<div class="mute" style="margin-top:8px">No matching pulls.</div>';return}
   box.innerHTML=list.slice(0,histShown).map(h=>{
     const allCats=h.cats.length===Object.keys(data).length&&h.cats.length>1?'all categories':h.cats.join(', ');
-    return '<div class="cat" data-id="'+h.id+'"><div class="mute">'+esc(fmtDate(h.t))+' · '+esc(allCats)+'</div><ol style="margin:4px 0 6px 20px;padding:0">'
+    const first=h.picks[0]?h.picks[0].p:'';
+    return '<details class="cat" data-id="'+h.id+'"'+(openIds.has(h.id)?' open':'')+'><summary style="display:block"><span class="mute">'+esc(fmtDate(h.t))+'</span> · '+esc(allCats)+' <span class="mute">· '+h.picks.length+(h.picks.length===1?' prompt':' prompts')+(h.picks.length>1||first.length>40?': '+esc(first.length>40?first.slice(0,40)+'…':first)+(h.picks.length>1?' …':''):': '+esc(first))+'</span></summary><ol style="margin:6px 0 6px 20px;padding:0">'
       +h.picks.map(x=>'<li>'+esc(x.p)+' <span class="mute">— '+esc(x.c)+'</span></li>').join('')+'</ol>'
-      +'<button class="sec sm" data-h="txt">TXT</button> <button class="sec sm" data-h="pdf">PDF</button> <button class="sec sm" data-h="png">PNG</button> <button class="sec sm" data-h="del">Delete</button> <span class="mute hmsg"></span></div>';
+      +'<button class="sec sm" data-h="txt">TXT</button> <button class="sec sm" data-h="pdf">PDF</button> <button class="sec sm" data-h="png">PNG</button> <button class="sec sm" data-h="del">Delete</button> <span class="mute hmsg"></span></details>';
   }).join('')+(list.length>histShown?'<div class="row"><button class="sec sm" id="hMore">Show more ('+(list.length-histShown)+' left)</button></div>':'');
+  box.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{d.open?openIds.add(d.dataset.id):openIds.delete(d.dataset.id)}));
   const more=$('hMore');if(more)more.onclick=()=>{histShown+=30;renderHistory()};
 }
 $('histList').addEventListener('click',async e=>{
@@ -504,6 +506,8 @@ $('histList').addEventListener('click',async e=>{
   try{row.querySelector('.hmsg').textContent=await exportPicks(h.picks,act,'tbr-pull-'+stamp)}catch(err){row.querySelector('.hmsg').textContent='Export failed'}
 });
 ['hSearch','hFrom','hTo'].forEach(id=>$(id).addEventListener('input',()=>{histShown=30;renderHistory()}));
+$('hExpand').onclick=()=>{document.querySelectorAll('#histList details').forEach(d=>d.open=true)};
+$('hCollapse').onclick=()=>{document.querySelectorAll('#histList details').forEach(d=>d.open=false)};
 $('hClearFilter').onclick=()=>{$('hSearch').value='';$('hFrom').value='';$('hTo').value='';histShown=30;renderHistory()};
 $('hClearAll').onclick=async()=>{if(!pulls.length)return;if(await askYes('Delete all pulls','Delete all '+pulls.length+' saved pulls? This cannot be undone.','Delete all')){pulls=[];saveHistory();renderHistory()}};
 (async()=>{try{

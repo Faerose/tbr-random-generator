@@ -1,7 +1,7 @@
 {
   "name": "tbr-random-generator",
   "productName": "TBR Random Generator",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Random prompt generator for your TBR list",
   "main": "main.js",
   "author": "Faerose",
