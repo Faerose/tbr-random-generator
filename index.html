@@ -86,6 +86,17 @@ textarea{min-height:90px}
 </div>
 
 <div class="card">
+  <h2>History <span class="mute" id="histCount"></span></h2>
+  <div class="mute">Every pull is saved automatically. Search by prompt, category or date.</div>
+  <div class="row">
+    <input type="text" id="hSearch" class="grow" placeholder="Search prompts, categories, dates (e.g. fantasy, 2026-12, Dec 16)">
+  </div>
+  <div class="row mute">From <input type="date" id="hFrom" style="padding:4px"> to <input type="date" id="hTo" style="padding:4px">
+    <button class="sec sm" id="hClearFilter">Clear filters</button><button class="sec sm" id="hClearAll">Delete all history</button></div>
+  <div id="histList"></div>
+</div>
+
+<div class="card">
   <h2>Your categories</h2>
   <div id="cats"></div>
   <div class="row"><button class="sec sm" id="mergeBtn">Merge categories…</button><button class="sec sm" id="exportBtn">Show export text</button><button class="sec sm" id="clearAll">Delete everything</button></div>
@@ -261,20 +272,20 @@ $('gen').onclick=()=>{
     draw(pool.filter(x=>!picks.includes(x)));
   }
   if(rep)picks.forEach(x=>used[key].push(id(x)));
-  lastPicks=picks.map(x=>({c:x.c,p:x.p}));$('exportRow').style.display='flex';$('exportMsg').textContent='';
+  lastPicks=picks.map(x=>({c:x.c,p:x.p}));addHistory(cats,lastPicks);$('exportRow').style.display='flex';$('exportMsg').textContent='';
   const short=picks.length<n?`<small>Only ${picks.length} prompt(s) available.</small>`:'';
   if(picks.length===1){$('result').innerHTML=esc(picks[0].p)+'<small>'+esc(picks[0].c)+'</small>'+short}
   else $('result').innerHTML='<ol style="text-align:left;font-size:1.1rem;margin:0">'+picks.map(x=>'<li>'+esc(x.p)+' <span class="mute">('+esc(x.c)+')</span></li>').join('')+'</ol>'+short;
 };
 
-function pullText(){return lastPicks.map((x,i)=>(i+1)+'. '+x.p+' — '+x.c).join('\n')+'\n'}
-function pullCanvas(){
+function pullText(pk=lastPicks){return pk.map((x,i)=>(i+1)+'. '+x.p+' — '+x.c).join('\n')+'\n'}
+function pullCanvas(pk=lastPicks){
   const W=900,pad=40,lh=30,fs=22;
   const c=document.createElement('canvas'),g=c.getContext('2d');
   g.font=fs+'px Georgia, serif';
   const F=[fs+'px Georgia, serif','italic '+fs+'px Georgia, serif'],COL=['#2b2420','#7a6e66'];
   const lines=[];
-  lastPicks.forEach((x,i)=>{
+  pk.forEach((x,i)=>{
     const toks=[];
     ((i+1)+'. '+x.p).split(' ').forEach(w=>toks.push([w,0]));
     toks.push(['\u2014',1]);x.c.split(' ').forEach(w=>toks.push([w,1]));
@@ -319,15 +330,16 @@ async function saveFile(name,blob){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
   return 'Saved to your downloads';
 }
+async function exportPicks(pk,f,name){
+  let blob;
+  if(f==='txt')blob=new Blob([pullText(pk)],{type:'text/plain'});
+  else if(f==='png')blob=await new Promise(r=>pullCanvas(pk).toBlob(r,'image/png'));
+  else blob=makePdf(pullCanvas(pk));
+  return saveFile(name+'.'+f,blob);
+}
 document.querySelectorAll('#exportRow button').forEach(b=>b.onclick=async()=>{
   if(!lastPicks.length)return;
-  const f=b.dataset.fmt,name='tbr-pull.'+f;let blob;
-  try{
-    if(f==='txt')blob=new Blob([pullText()],{type:'text/plain'});
-    else if(f==='png')blob=await new Promise(r=>pullCanvas().toBlob(r,'image/png'));
-    else blob=makePdf(pullCanvas());
-    $('exportMsg').textContent=await saveFile(name,blob);
-  }catch(e){$('exportMsg').textContent='Export failed'}
+  try{$('exportMsg').textContent=await exportPicks(lastPicks,b.dataset.fmt,'tbr-pull')}catch(e){$('exportMsg').textContent='Export failed'}
 });
 $('mergeBtn').onclick=mergeDialog;
 $('exportBtn').onclick=()=>{
@@ -421,6 +433,67 @@ $('themeBtn').onclick=themeDialog;
   if(sn.exists&&sn.data().json){theme=JSON.parse(sn.data().json);applyTheme(theme);try{localStorage.setItem(THEME_KEY,JSON.stringify(theme))}catch(e){}}
   else if(theme&&!(sn.metadata&&sn.metadata.fromCache))saveTheme();
 }catch(e){}})();
+
+// ---- pulls ----
+const HKEY='tbr-history-v1',HMAX=2000;
+let pulls=[];try{pulls=JSON.parse(localStorage.getItem(HKEY)||'[]')}catch(e){}
+let histDoc=null,histReady=false,histShown=30;
+function saveHistory(){
+  if(pulls.length>HMAX)pulls=pulls.slice(0,HMAX);
+  try{localStorage.setItem(HKEY,JSON.stringify(pulls))}catch(e){}
+  if(histDoc&&histReady)histDoc.set({json:JSON.stringify(pulls)}).catch(()=>{});
+}
+function addHistory(cats,picks){
+  pulls.unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),t:new Date().toISOString(),cats:cats.slice(),picks:picks.map(x=>({c:x.c,p:x.p}))});
+  saveHistory();renderHistory();
+}
+const fmtDate=iso=>new Date(iso).toLocaleString([],{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const localDay=iso=>{const d=new Date(iso);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+function histFiltered(){
+  const q=norm($('hSearch').value),from=$('hFrom').value,to=$('hTo').value;
+  return pulls.filter(h=>{
+    const day=localDay(h.t);
+    if(from&&day<from)return false;if(to&&day>to)return false;
+    if(!q)return true;
+    const hay=norm(h.picks.map(x=>x.p+' '+x.c).join(' ')+' '+fmtDate(h.t)+' '+day);
+    return q.split(' ').every(w=>hay.includes(w));
+  });
+}
+function renderHistory(){
+  const list=histFiltered(),box=$('histList');
+  $('histCount').textContent=pulls.length?'('+(list.length===pulls.length?pulls.length:list.length+' of '+pulls.length)+')':'';
+  if(!pulls.length){box.innerHTML='<div class="mute" style="margin-top:8px">No pulls yet — press Generate.</div>';return}
+  if(!list.length){box.innerHTML='<div class="mute" style="margin-top:8px">No matching pulls.</div>';return}
+  box.innerHTML=list.slice(0,histShown).map(h=>{
+    const allCats=h.cats.length===Object.keys(data).length&&h.cats.length>1?'all categories':h.cats.join(', ');
+    return '<div class="cat" data-id="'+h.id+'"><div class="mute">'+esc(fmtDate(h.t))+' · '+esc(allCats)+'</div><ol style="margin:4px 0 6px 20px;padding:0">'
+      +h.picks.map(x=>'<li>'+esc(x.p)+' <span class="mute">— '+esc(x.c)+'</span></li>').join('')+'</ol>'
+      +'<button class="sec sm" data-h="txt">TXT</button> <button class="sec sm" data-h="pdf">PDF</button> <button class="sec sm" data-h="png">PNG</button> <button class="sec sm" data-h="del">Delete</button> <span class="mute hmsg"></span></div>';
+  }).join('')+(list.length>histShown?'<div class="row"><button class="sec sm" id="hMore">Show more ('+(list.length-histShown)+' left)</button></div>':'');
+  const more=$('hMore');if(more)more.onclick=()=>{histShown+=30;renderHistory()};
+}
+$('histList').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-h]');if(!b)return;
+  const row=b.closest('[data-id]'),h=pulls.find(x=>x.id===row.dataset.id);if(!h)return;
+  const act=b.dataset.h;
+  if(act==='del'){if(await askYes('Delete this pull','Remove this pull from your pulls?','Delete')){pulls=pulls.filter(x=>x!==h);saveHistory();renderHistory()}return}
+  const d=new Date(h.t),stamp=localDay(h.t)+'-'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
+  try{row.querySelector('.hmsg').textContent=await exportPicks(h.picks,act,'tbr-pull-'+stamp)}catch(err){row.querySelector('.hmsg').textContent='Export failed'}
+});
+['hSearch','hFrom','hTo'].forEach(id=>$(id).addEventListener('input',()=>{histShown=30;renderHistory()}));
+$('hClearFilter').onclick=()=>{$('hSearch').value='';$('hFrom').value='';$('hTo').value='';histShown=30;renderHistory()};
+$('hClearAll').onclick=async()=>{if(!pulls.length)return;if(await askYes('Delete all pulls','Delete all '+pulls.length+' saved pulls? This cannot be undone.','Delete all')){pulls=[];saveHistory();renderHistory()}};
+(async()=>{try{
+  const db=await claude.use('db');if(!db)return;
+  histDoc=db.doc('tbr/pulls');
+  const sn=await histDoc.get();
+  if(sn.exists&&sn.data().json){
+    const remote=JSON.parse(sn.data().json),ids=new Set(remote.map(x=>x.id));
+    pulls=remote.concat(pulls.filter(x=>!ids.has(x.id))).sort((a,b)=>a.t<b.t?1:-1);
+    histReady=true;saveHistory();renderHistory();
+  }else if(!(sn.metadata&&sn.metadata.fromCache)){histReady=true;if(pulls.length)saveHistory()}
+}catch(e){}})();
+renderHistory();
 render();
 (async()=>{try{
   const d=await claude.use('desktop');if(!d||!d.install)return;
