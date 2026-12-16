@@ -140,7 +140,7 @@ textarea{min-height:90px}
 <div class="card">
   <h2 id="clTitle">My TBR checklist</h2>
   <div class="mute noprint">Tick prompts off as you complete them (saved automatically). Print gives a clean page with empty boxes to tick by hand.</div>
-  <div class="row noprint"><button id="clPrint">🖨️ Print</button><button class="sec sm" id="clReset">Clear ticks</button><span class="mute" id="clProgress"></span></div>
+  <div class="row noprint"><button id="clPrint">🖨️ Print</button><button id="clPdf">📄 Download PDF (fillable)</button><button class="sec sm" id="clReset">Clear ticks</button><span class="mute" id="clProgress"></span></div>
   <ul id="clList"></ul>
 </div>
 </div>
@@ -466,6 +466,57 @@ function openChecklist(pk){
 $('clList').addEventListener('change',e=>{const i=e.target.dataset.i;if(i===undefined)return;checklist.done[i]=e.target.checked;saveChecklist();renderChecklist()});
 $('clReset').onclick=()=>{checklist.done=checklist.picks.map(()=>false);saveChecklist();renderChecklist()};
 $('clPrint').onclick=()=>window.print();
+
+function checklistPdf(cl){
+  const W=612,H=792,M=54,FS=12,LH=15,BOX=13,TX=M+BOX+10,TW=W-M-TX;
+  const clean=t=>String(t).replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/…/g,'...').replace(/[^\x20-\x7e\xa1-\xff]/g,'?');
+  const esc2=t=>clean(t).replace(/[\\()]/g,'\\$&');
+  const g=document.createElement('canvas').getContext('2d');
+  const wrap=(t,fs)=>{g.font=fs+'px Arial, Helvetica, sans-serif';const out=[];let cur='';
+    clean(t).split(/\s+/).forEach(w=>{const test=cur?cur+' '+w:w;if(cur&&g.measureText(test).width>TW){out.push(cur);cur=w}else cur=test});if(cur)out.push(cur);return out};
+  const objs=[];const alloc=()=>objs.push(null);const set=(n,b)=>{objs[n-1]=b};
+  const catalog=alloc(),pages=alloc(),fR=alloc(),fI=alloc(),fB=alloc();
+  // lay out items onto pages
+  const pg=[];let cur=null,y=0;
+  const newPage=first=>{cur={ops:[],items:[]};pg.push(cur);y=H-M;
+    if(first){cur.ops.push('BT /FB 20 Tf 0.55 0.23 0.38 rg '+M+' '+(y-16)+' Td ('+esc2('My TBR checklist'+(cl.date?' - '+cl.date:''))+') Tj ET');y-=44}};
+  newPage(true);
+  cl.picks.forEach((x,i)=>{
+    const ln=wrap(x.p,FS),h=ln.length*LH+13+12;
+    if(y-h<M){newPage(false)}
+    const top=y;
+    cur.items.push({i,x:M,y:top-BOX-1});
+    ln.forEach((l,k)=>cur.ops.push('BT /FR '+FS+' Tf 0 g '+TX+' '+(top-FS-k*LH+1)+' Td ('+esc2(l)+') Tj ET'));
+    cur.ops.push('BT /FI 9.5 Tf 0.45 g '+TX+' '+(top-ln.length*LH-9+1)+' Td ('+esc2(x.c)+') Tj ET');
+    const ly=top-h+6;cur.ops.push('0.85 G 0.5 w '+M+' '+ly+' m '+(W-M)+' '+ly+' l S');
+    y-=h+2;
+  });
+  const boxOff='0.2 g 1.2 w 0.9 0.9 '+(BOX-1.8)+' '+(BOX-1.8)+' re S',
+        boxOn=boxOff+' 2 w 0.55 0.23 0.38 RG 2.8 6.5 m 5.5 3 l 10.5 10.5 l S';
+  const ap=(body)=>{const n=alloc();const st='0.2 G '+body;set(n,'<< /Type /XObject /Subtype /Form /BBox [0 0 '+BOX+' '+BOX+'] /Length '+st.length+' >>\nstream\n'+st+'\nendstream');return n};
+  const pageIds=[],fields=[];
+  pg.forEach(p=>{
+    const pid=alloc(),cid=alloc();pageIds.push(pid);
+    const annots=p.items.map(it=>{
+      const on=ap(boxOn),off=ap(boxOff),w=alloc(),done=!!cl.done[it.i];
+      set(w,'<< /Type /Annot /Subtype /Widget /FT /Btn /T (item'+(it.i+1)+') /Rect ['+it.x+' '+it.y+' '+(it.x+BOX)+' '+(it.y+BOX)+'] /F 4 /V /'+(done?'Yes':'Off')+' /AS /'+(done?'Yes':'Off')+' /MK << /BC [0.2] >> /AP << /N << /Yes '+on+' 0 R /Off '+off+' 0 R >> >> /P '+pid+' 0 R >>');
+      fields.push(w);return w+' 0 R'});
+    const cs=p.ops.join('\n');
+    set(cid,'<< /Length '+cs.length+' >>\nstream\n'+cs+'\nendstream');
+    set(pid,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources << /Font << /FR '+fR+' 0 R /FI '+fI+' 0 R /FB '+fB+' 0 R >> >> /Contents '+cid+' 0 R /Annots ['+annots.join(' ')+'] >>');
+  });
+  set(fR,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  set(fI,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>');
+  set(fB,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  set(pages,'<< /Type /Pages /Kids ['+pageIds.map(i=>i+' 0 R').join(' ')+'] /Count '+pageIds.length+' >>');
+  set(catalog,'<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields ['+fields.map(i=>i+' 0 R').join(' ')+'] /DR << /Font << /FR '+fR+' 0 R >> >> >> >>');
+  let out='%PDF-1.5\n',offs=[];
+  objs.forEach((b,i)=>{offs[i]=out.length;out+=(i+1)+' 0 obj\n'+b+'\nendobj\n'});
+  const xr=out.length;out+='xref\n0 '+(objs.length+1)+'\n0000000000 65535 f \n'+offs.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+(objs.length+1)+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF';
+  const u=new Uint8Array(out.length);for(let i=0;i<out.length;i++)u[i]=out.charCodeAt(i)&255;
+  return new Blob([u],{type:'application/pdf'});
+}
+$('clPdf').onclick=async()=>{if(!checklist.picks.length)return;try{$('clProgress').textContent=await saveFile('tbr-checklist.pdf',checklistPdf(checklist))}catch(e){$('clProgress').textContent='PDF failed'}};
 renderChecklist();
 $('mergeBtn').onclick=mergeDialog;
 $('exportBtn').onclick=()=>{
