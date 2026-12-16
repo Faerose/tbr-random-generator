@@ -43,6 +43,27 @@ textarea{min-height:90px}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
 #modal .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;max-width:440px;width:100%}
 #modal .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+
+.bingoOpts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center}
+.bingoOpts select{width:auto;padding:3px 6px}
+#view-checklist ul{list-style:none;margin:0;padding:0}
+#view-checklist li{padding:7px 0;border-bottom:1px solid var(--line)}
+#view-checklist label{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
+#view-checklist input[type=checkbox]{width:1.35em;height:1.35em;margin:.1em 0 0;flex:0 0 auto;accent-color:var(--acc)}
+#view-checklist input:checked+span{text-decoration:line-through;opacity:.6}
+#view-checklist .cc{color:var(--mute);font-size:.85em}
+@media print{
+  body{background:#fff!important;color:#000!important}
+  main>div:not(#view-checklist),#modal,.noprint{display:none!important}
+  main{max-width:none;padding:0}
+  #view-checklist .card{border:0;padding:0;margin:0}
+  #view-checklist li{break-inside:avoid;padding:9px 0;border-bottom:1px solid #ccc}
+  #view-checklist input[type=checkbox]{appearance:none;-webkit-appearance:none;border:2px solid #000;border-radius:3px;width:1.2em;height:1.2em;background:#fff}
+  #view-checklist input:checked{background:#fff;position:relative}
+  #view-checklist input:checked::after{content:'\2713';position:absolute;left:.1em;top:-.2em;font-size:1.1em}
+  #view-checklist input:checked+span{text-decoration:none;opacity:1}
+  #view-checklist .cc{color:#444}
+}
 </style>
 </head>
 <body>
@@ -67,7 +88,13 @@ textarea{min-height:90px}
     <button class="sec sm" data-fmt="txt">TXT</button>
     <button class="sec sm" data-fmt="pdf">PDF</button>
     <button class="sec sm" data-fmt="png">PNG</button>
+    <button class="sec sm" data-fmt="bingo">🎯 Bingo card (PNG)</button>
+    <button class="sec sm" data-fmt="checklist">☑️ Checklist / print</button>
     <span class="mute" id="exportMsg"></span>
+  </div>
+  <div class="bingoOpts mute" id="bingoOpts" style="display:none">Bingo card size:
+    <select id="bingoSize"><option value="0">Auto</option><option value="3">3×3</option><option value="4">4×4</option><option value="5">5×5</option></select>
+    <label><input type="checkbox" id="bingoFree" checked> Free centre space (odd sizes)</label>
   </div>
 </div>
 
@@ -107,6 +134,15 @@ textarea{min-height:90px}
   <div id="histList"></div>
 </div>
 
+</div>
+<div id="view-checklist" style="display:none">
+<div class="row noprint"><button class="sec back">← Back</button><h1 style="margin:0">☑️ Checklist</h1></div>
+<div class="card">
+  <h2 id="clTitle">My TBR checklist</h2>
+  <div class="mute noprint">Tick prompts off as you complete them (saved automatically). Print gives a clean page with empty boxes to tick by hand.</div>
+  <div class="row noprint"><button id="clPrint">🖨️ Print</button><button class="sec sm" id="clReset">Clear ticks</button><span class="mute" id="clProgress"></span></div>
+  <ul id="clList"></ul>
+</div>
 </div>
 <div id="view-cats" style="display:none">
 <div class="row"><button class="sec back">← Back</button><h1 style="margin:0">🏷️ Categories</h1></div>
@@ -149,7 +185,7 @@ function setStatus(t){const e=$('status');if(e)e.textContent=t}
 function msg(t){$('msg').textContent=t}
 const norm=t=>t.trim().replace(/\s+/g,' ').toLowerCase();
 let lastSkipped=0;
-let lastPicks=[];
+let lastPicks=[],lastCats=[];
 function addPrompts(cat,lines){
   cat=cat.trim().replace(/\s+/g,' ');if(!cat)return 0;
   const existing=Object.keys(data).find(k=>norm(k)===norm(cat));
@@ -289,7 +325,7 @@ $('gen').onclick=()=>{
     draw(pool.filter(x=>!picks.includes(x)));
   }
   if(rep)picks.forEach(x=>used[key].push(id(x)));
-  lastPicks=picks.map(x=>({c:x.c,p:x.p}));addHistory(cats,lastPicks);$('exportRow').style.display='flex';$('exportMsg').textContent='';
+  lastCats=cats;$('bingoOpts').style.display='flex';lastPicks=picks.map(x=>({c:x.c,p:x.p}));addHistory(cats,lastPicks);$('exportRow').style.display='flex';$('exportMsg').textContent='';
   const short=picks.length<n?`<small>Only ${picks.length} prompt(s) available.</small>`:'';
   if(picks.length===1){$('result').innerHTML=esc(picks[0].p)+'<small>'+esc(picks[0].c)+'</small>'+short}
   else $('result').innerHTML='<ol style="text-align:left;font-size:1.1rem;margin:0">'+picks.map(x=>'<li>'+esc(x.p)+' <span class="mute">('+esc(x.c)+')</span></li>').join('')+'</ol>'+short;
@@ -358,8 +394,79 @@ async function exportPicks(pk,f,name){
 }
 document.querySelectorAll('#exportRow button').forEach(b=>b.onclick=async()=>{
   if(!lastPicks.length)return;
+  if(b.dataset.fmt==='checklist'){openChecklist(lastPicks);return}
+  if(b.dataset.fmt==='bingo'){try{$('exportMsg').textContent=await exportBingo(lastPicks,lastCats,'tbr-bingo')}catch(e){$('exportMsg').textContent='Export failed'}return}
   try{$('exportMsg').textContent=await exportPicks(lastPicks,b.dataset.fmt,'tbr-pull')}catch(e){$('exportMsg').textContent='Export failed'}
 });
+
+// ---- bingo card + checklist ----
+function shuffled(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function bingoCells(pk,cats){
+  const free=$('bingoFree').checked;let size=parseInt($('bingoSize').value)||0;
+  const need=n=>n*n-(free&&n%2?1:0);
+  let pool=shuffled(pk);
+  if(!size){size=5;while(size>3&&pool.length<need(size))size--}
+  const key=x=>x.c+'\u0000'+x.p;
+  if(pool.length<need(size)){ // top up with other prompts from the same categories
+    const have=new Set(pool.map(key)),extra=[];
+    (cats&&cats.some(c=>data[c])?cats.filter(c=>data[c]):Object.keys(data)).forEach(c=>data[c].forEach(p=>{const x={c,p};if(!have.has(key(x)))extra.push(x)}));
+    pool=pool.concat(shuffled(extra));
+  }
+  const cells=pool.slice(0,need(size));
+  if(cells.length<need(size))return {err:'Not enough prompts for a '+size+'×'+size+' card (need '+need(size)+', have '+cells.length+').'};
+  if(free&&size%2)cells.splice((size*size-1)/2,0,{free:true});
+  return {size,cells};
+}
+function bingoCanvas(cells,size){
+  const S=1000,pad=40,top=165,cell=(S-2*pad)/size;
+  const c=document.createElement('canvas'),g=c.getContext('2d');
+  c.width=S;c.height=top+size*cell+pad;
+  const FF=getComputedStyle(document.body).fontFamily||'Georgia, serif';
+  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+  g.fillStyle='#8b3a62';g.textAlign='center';g.textBaseline='alphabetic';g.font='bold 56px '+FF;
+  g.fillText('TBR BINGO',S/2,pad+60);
+  g.fillStyle='#7a6e66';g.font='italic 22px '+FF;g.fillText('Mark off each prompt as you read it',S/2,pad+95);
+  const wrap=(t,w,fs)=>{g.font=fs+'px '+FF;const ln=[];let cur='';
+    t.split(/\s+/).forEach(wd=>{const test=cur?cur+' '+wd:wd;if(cur&&g.measureText(test).width>w){ln.push(cur);cur=wd}else cur=test});if(cur)ln.push(cur);return ln};
+  cells.forEach((x,i)=>{
+    const cx=pad+(i%size)*cell,cy=top+Math.floor(i/size)*cell;
+    g.fillStyle=x.free?'#f3dce8':'#fff';g.fillRect(cx,cy,cell,cell);
+    g.strokeStyle='#8b3a62';g.lineWidth=3;g.strokeRect(cx,cy,cell,cell);
+    const w=cell-24,txt=x.free?'FREE':x.p;let fs=x.free?30:Math.max(15,Math.round(cell/8.5)),ln;
+    for(;;){ln=wrap(txt,w,fs);const catH=x.free?0:Math.round(fs*.75)+6;
+      if(ln.length*fs*1.2+catH<=cell-16||fs<=11)break;fs--}
+    const cf=Math.max(10,Math.round(fs*.75)),catH=x.free?0:cf+6,maxL=Math.max(1,Math.floor((cell-16-catH)/(fs*1.2)));
+    if(ln.length>maxL){ln=ln.slice(0,maxL);ln[maxL-1]=ln[maxL-1].replace(/\s*\S*$/,'')+'…'}
+    let y=cy+(cell-(ln.length*fs*1.2+catH))/2+fs;
+    g.fillStyle=x.free?'#8b3a62':'#2b2420';g.font=(x.free?'bold ':'')+fs+'px '+FF;
+    ln.forEach(l=>{g.fillText(l,cx+cell/2,y);y+=fs*1.2});
+    if(!x.free){g.fillStyle='#7a6e66';g.font='italic '+cf+'px '+FF;let cn=x.c;while(g.measureText(cn).width>w&&cn.length>3)cn=cn.slice(0,-2);if(cn!==x.c)cn+='…';g.fillText(cn,cx+cell/2,y+2)}
+  });
+  return c;
+}
+async function exportBingo(pk,cats,name){
+  const r=bingoCells(pk,cats);if(r.err)return r.err;
+  const blob=await new Promise(res=>bingoCanvas(r.cells,r.size).toBlob(res,'image/png'));
+  return saveFile(name+'.png',blob);
+}
+const CL_KEY='tbr-checklist-v1';
+let checklist={picks:[],done:[]};
+try{const o=JSON.parse(localStorage.getItem(CL_KEY)||'null');if(o&&o.picks)checklist=o}catch(e){}
+function saveChecklist(){try{localStorage.setItem(CL_KEY,JSON.stringify(checklist))}catch(e){}}
+function renderChecklist(){
+  const n=checklist.picks.length,d=checklist.done.filter(Boolean).length;
+  $('clList').innerHTML=n?checklist.picks.map((x,i)=>'<li><label><input type="checkbox" data-i="'+i+'"'+(checklist.done[i]?' checked':'')+'><span>'+esc(x.p)+' <span class="cc">— '+esc(x.c)+'</span></span></label></li>').join(''):'<li class="mute">No prompts yet — press Generate, then choose Checklist.</li>';
+  $('clProgress').textContent=n?d+' of '+n+' done':'';
+  $('clTitle').textContent='My TBR checklist'+(checklist.date?' · '+checklist.date:'');
+}
+function openChecklist(pk){
+  checklist={picks:pk.map(x=>({c:x.c,p:x.p})),done:pk.map(()=>false),date:new Date().toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})};
+  saveChecklist();renderChecklist();showView('checklist');
+}
+$('clList').addEventListener('change',e=>{const i=e.target.dataset.i;if(i===undefined)return;checklist.done[i]=e.target.checked;saveChecklist();renderChecklist()});
+$('clReset').onclick=()=>{checklist.done=checklist.picks.map(()=>false);saveChecklist();renderChecklist()};
+$('clPrint').onclick=()=>window.print();
+renderChecklist();
 $('mergeBtn').onclick=mergeDialog;
 $('exportBtn').onclick=()=>{
   const b=$('exportBox');
@@ -446,7 +553,7 @@ async function themeDialog(){
 }
 
 // ---- pages ----
-const VIEWS={main:'view-main',history:'view-history',categories:'view-cats'};
+const VIEWS={main:'view-main',history:'view-history',categories:'view-cats',checklist:'view-checklist'};
 function showView(v,push){
   if(!VIEWS[v])v='main';
   Object.keys(VIEWS).forEach(k=>$(VIEWS[k]).style.display=k===v?'':'none');
@@ -502,7 +609,7 @@ function renderHistory(){try{updBadges()}catch(e){}
     const first=h.picks[0]?h.picks[0].p:'';
     return '<details class="cat" data-id="'+h.id+'"'+(openIds.has(h.id)?' open':'')+'><summary style="display:block"><span class="mute">'+esc(fmtDate(h.t))+'</span> · '+esc(allCats)+' <span class="mute">· '+h.picks.length+(h.picks.length===1?' prompt':' prompts')+(h.picks.length>1||first.length>40?': '+esc(first.length>40?first.slice(0,40)+'…':first)+(h.picks.length>1?' …':''):': '+esc(first))+'</span></summary><ol style="margin:6px 0 6px 20px;padding:0">'
       +h.picks.map(x=>'<li>'+esc(x.p)+' <span class="mute">— '+esc(x.c)+'</span></li>').join('')+'</ol>'
-      +'<button class="sec sm" data-h="txt">TXT</button> <button class="sec sm" data-h="pdf">PDF</button> <button class="sec sm" data-h="png">PNG</button> <button class="sec sm" data-h="del">Delete</button> <span class="mute hmsg"></span></details>';
+      +'<button class="sec sm" data-h="txt">TXT</button> <button class="sec sm" data-h="pdf">PDF</button> <button class="sec sm" data-h="png">PNG</button> <button class="sec sm" data-h="bingo">Bingo</button> <button class="sec sm" data-h="checklist">Checklist</button> <button class="sec sm" data-h="del">Delete</button> <span class="mute hmsg"></span></details>';
   }).join('')+(list.length>histShown?'<div class="row"><button class="sec sm" id="hMore">Show more ('+(list.length-histShown)+' left)</button></div>':'');
   box.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{d.open?openIds.add(d.dataset.id):openIds.delete(d.dataset.id)}));
   const more=$('hMore');if(more)more.onclick=()=>{histShown+=30;renderHistory()};
@@ -513,6 +620,8 @@ $('histList').addEventListener('click',async e=>{
   const act=b.dataset.h;
   if(act==='del'){if(await askYes('Delete this pull','Remove this pull from your pulls?','Delete')){pulls=pulls.filter(x=>x!==h);saveHistory();renderHistory()}return}
   const d=new Date(h.t),stamp=localDay(h.t)+'-'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
+  if(act==='checklist'){openChecklist(h.picks);return}
+  if(act==='bingo'){try{row.querySelector('.hmsg').textContent=await exportBingo(h.picks,h.cats,'tbr-bingo-'+stamp)}catch(err){row.querySelector('.hmsg').textContent='Export failed'}return}
   try{row.querySelector('.hmsg').textContent=await exportPicks(h.picks,act,'tbr-pull-'+stamp)}catch(err){row.querySelector('.hmsg').textContent='Export failed'}
 });
 ['hSearch','hFrom','hTo'].forEach(id=>$(id).addEventListener('input',()=>{histShown=30;renderHistory()}));
