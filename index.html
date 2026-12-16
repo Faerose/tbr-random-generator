@@ -296,11 +296,13 @@ $('gen').onclick=()=>{
 };
 
 function pullText(pk=lastPicks){return pk.map((x,i)=>(i+1)+'. '+x.p+' — '+x.c).join('\n')+'\n'}
+if(document.fonts)document.fonts.load('16px OpenDyslexic');
 function pullCanvas(pk=lastPicks){
   const W=900,pad=40,lh=30,fs=22;
   const c=document.createElement('canvas'),g=c.getContext('2d');
-  g.font=fs+'px Georgia, serif';
-  const F=[fs+'px Georgia, serif','italic '+fs+'px Georgia, serif'],COL=['#2b2420','#7a6e66'];
+  const FF=getComputedStyle(document.body).fontFamily||'Georgia, serif';
+  g.font=fs+'px '+FF;
+  const F=[fs+'px '+FF,'italic '+fs+'px '+FF],COL=['#2b2420','#7a6e66'];
   const lines=[];
   pk.forEach((x,i)=>{
     const toks=[];
@@ -316,7 +318,7 @@ function pullCanvas(pk=lastPicks){
   });
   c.width=W;c.height=pad*2+70+lines.length*lh;
   g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
-  g.fillStyle='#8b3a62';g.font='bold 30px Georgia, serif';g.fillText('My TBR pull',pad,pad+30);
+  g.fillStyle='#8b3a62';g.font='bold 30px '+FF;g.fillText('My TBR pull',pad,pad+30);
   let y=pad+80;
   lines.forEach(ln=>{let x=pad;ln.forEach(([w,k,tw])=>{g.font=F[k];g.fillStyle=COL[k];g.fillText(w,x,y);x+=tw+g.measureText(' ').width});y+=lh});
   return c;
