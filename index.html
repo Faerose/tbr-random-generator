@@ -34,8 +34,8 @@ textarea{min-height:90px}
 .cat{border-top:1px solid var(--line);padding:8px 0}
 .cat summary{cursor:pointer;display:flex;gap:8px;align-items:center}
 .cat summary .name{flex:1;font-weight:bold}
-#cats{max-height:60vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin-bottom:8px}
-.cat .plist{max-height:40vh;overflow-y:auto}
+#cats{max-height:60vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin-bottom:8px;padding-right:16px}
+.cat .plist{max-height:40vh;overflow-y:auto;padding-right:16px}
 .cat summary::before{content:'▸';display:inline-block;width:1em;transition:transform .15s}
 .cat[open] summary::before{transform:rotate(90deg)}
 .cat summary{list-style:none}.cat summary::-webkit-details-marker{display:none}
