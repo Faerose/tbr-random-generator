@@ -132,7 +132,7 @@ textarea{min-height:90px}
     <input type="text" id="hSearch" class="grow" placeholder="Search prompts, categories, dates (e.g. fantasy, 2026-12, Dec 16)">
   </div>
   <div class="row mute">From <input type="date" id="hFrom" style="padding:4px"> to <input type="date" id="hTo" style="padding:4px">
-    <button class="sec sm" id="hClearFilter">Clear filters</button><button class="sec sm" id="hExpand">Expand all</button><button class="sec sm" id="hCollapse">Collapse all</button><button class="sec sm" id="hClearAll">Delete all history</button></div>
+    <button class="sec sm" id="hClearFilter">Clear filters</button><button class="sec sm" id="hExpand">Expand all</button><button class="sec sm" id="hCollapse">Collapse all</button><button class="sec sm" id="hClearAll">Delete all history</button><button class="sec sm" id="resetStats">Reset pulled &amp; sent-back counts</button></div>
   <div id="histList"></div>
 </div>
 
@@ -721,6 +721,7 @@ $('histList').addEventListener('click',async e=>{
 $('hExpand').onclick=()=>{document.querySelectorAll('#histList details').forEach(d=>d.open=true)};
 $('hCollapse').onclick=()=>{document.querySelectorAll('#histList details').forEach(d=>d.open=false)};
 $('hClearFilter').onclick=()=>{$('hSearch').value='';$('hFrom').value='';$('hTo').value='';histShown=30;renderHistory()};
+$('resetStats').onclick=async()=>{const n=Object.keys(stats).length;if(!n){$('resetStats').textContent='Counts already at 0';setTimeout(()=>$('resetStats').innerHTML='Reset pulled &amp; sent-back counts',1500);return}if(await askYes('Reset counts','Reset the pulled and sent-back counts for all prompts to 0? Your pull history is kept. This cannot be undone.','Reset')){stats={};saveStats();render();renderHistory()}};
 $('hClearAll').onclick=async()=>{if(!pulls.length)return;if(await askYes('Delete all pulls','Delete all '+pulls.length+' saved pulls? This cannot be undone.','Delete all')){pulls=[];saveHistory();renderHistory()}};
 (async()=>{try{
   const db=await claude.use('db');if(!db)return;
