@@ -28,6 +28,8 @@ textarea{min-height:90px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .row>*{flex:0 0 auto}.row>.grow{flex:1 1 180px}
 #result{font-size:1.5rem;text-align:center;padding:28px 12px;min-height:90px;border:2px dashed var(--line);border-radius:10px;margin:12px 0}
+#result .vetoRow{display:flex;gap:10px;align-items:flex-start;padding:4px 0;cursor:pointer}
+#result .vetoRow input{width:1.3em;height:1.3em;flex:0 0 auto;margin-top:.2em;accent-color:var(--acc)}
 #result small{display:block;color:var(--mute);font-size:.85rem;margin-top:6px}
 .cat{border-top:1px solid var(--line);padding:8px 0}
 .cat summary{cursor:pointer;display:flex;gap:8px;align-items:center}
@@ -213,7 +215,7 @@ function render(){try{updBadges()}catch(e){}
     const pl=document.createElement('div');pl.className='plist';d.appendChild(pl);
     data[n].forEach((p,i)=>{
       const r=document.createElement('div');r.className='p';
-      r.innerHTML=`<span>${esc(p)}</span><button class="sec sm" data-a="edit" data-i="${i}">Edit</button><button class="sec sm" data-a="rm" data-i="${i}">✕</button>`;
+      r.innerHTML=`<span>${esc(p)} <small class="mute">${statText({c:n,p})}</small></span><button class="sec sm" data-a="edit" data-i="${i}">Edit</button><button class="sec sm" data-a="rm" data-i="${i}">✕</button>`;
       pl.appendChild(r);
     });
     d.addEventListener('click',async e=>{
@@ -325,11 +327,50 @@ $('gen').onclick=()=>{
     draw(pool.filter(x=>!picks.includes(x)));
   }
   if(rep)picks.forEach(x=>used[key].push(id(x)));
-  lastCats=cats;$('bingoOpts').style.display='flex';lastPicks=picks.map(x=>({c:x.c,p:x.p}));addHistory(cats,lastPicks);$('exportRow').style.display='flex';$('exportMsg').textContent='';
-  const short=picks.length<n?`<small>Only ${picks.length} prompt(s) available.</small>`:'';
-  if(picks.length===1){$('result').innerHTML=esc(picks[0].p)+'<small>'+esc(picks[0].c)+'</small>'+short}
-  else $('result').innerHTML='<ol style="text-align:left;font-size:1.1rem;margin:0">'+picks.map(x=>'<li>'+esc(x.p)+' <span class="mute">('+esc(x.c)+')</span></li>').join('')+'</ol>'+short;
+  lastCats=cats;lastVetoed=new Set();$('bingoOpts').style.display='flex';lastPicks=picks.map(x=>({c:x.c,p:x.p}));
+  lastPicks.forEach(x=>bumpStat(x,'pulled'));saveStats();
+  curHist=addHistory(cats,lastPicks);$('exportRow').style.display='flex';$('exportMsg').textContent='';
+  renderResult(picks.length<n?`Only ${picks.length} prompt(s) available.`:'');
 };
+// ---- veto: tick pulls to send back, track pulled / sent-back counts ----
+const SKEY='tbr-stats-v1';
+let stats={};try{stats=JSON.parse(localStorage.getItem(SKEY)||'{}')||{}}catch(e){}
+let statsDoc=null,statsReady=false,lastVetoed=new Set(),curHist=null;
+const skey=x=>x.c+'\u0000'+x.p;
+const getStat=x=>stats[skey(x)]||{pulled:0,vetoed:0};
+function bumpStat(x,f){const k=skey(x);const s=stats[k]=stats[k]||{pulled:0,vetoed:0};s[f]++}
+function statText(x){const s=getStat(x);return 'pulled '+s.pulled+'\u00d7 \u00b7 sent back '+s.vetoed+'\u00d7'}
+function saveStats(){
+  try{localStorage.setItem(SKEY,JSON.stringify(stats))}catch(e){}
+  if(statsDoc&&statsReady)statsDoc.set({json:JSON.stringify(stats)}).catch(()=>{});
+}
+function renderResult(note){
+  const one=lastPicks.length===1;
+  $('result').innerHTML='<div style="'+(one?'':'text-align:left;')+'font-size:'+(one?'1.5rem':'1.1rem')+'">'+lastPicks.map((x,i)=>
+    '<label class="vetoRow"><input type="checkbox" class="veto" data-i="'+i+'" title="Tick to send this one back"><span>'+(one?'':(i+1)+'. ')+esc(x.p)+' <span class="mute">('+esc(x.c)+')</span><small>'+statText(x)+'</small></span></label>').join('')+'</div>'
+    +'<div class="row" style="justify-content:center"><button class="sec sm" id="vetoBtn">\u21a9\ufe0f Send back ticked &amp; re-pull</button></div>'
+    +(note?'<small>'+esc(note)+'</small>':'');
+}
+$('result').addEventListener('click',e=>{if(e.target.id==='vetoBtn')vetoTicked()});
+function vetoTicked(){
+  const idx=[...document.querySelectorAll('#result .veto:checked')].map(i=>+i.dataset.i);
+  if(!idx.length){$('exportMsg').textContent='';const m=document.createElement('small');m.textContent='Tick the pulls you don\u2019t want first.';const o=$('result').querySelector('.vetoMsg');if(!o){m.className='vetoMsg';$('result').appendChild(m)}return}
+  const out=idx.map(i=>lastPicks[i]);
+  out.forEach(x=>{lastVetoed.add(skey(x));bumpStat(x,'vetoed')});
+  const keep=lastPicks.filter((_,i)=>!idx.includes(i));
+  const have=new Set(keep.map(skey));
+  const pool=[];lastCats.forEach(c=>(data[c]||[]).forEach(p=>{const x={c,p};if(!have.has(skey(x))&&!lastVetoed.has(skey(x)))pool.push(x)}));
+  const fresh=shuffled(pool).slice(0,out.length);
+  fresh.forEach(x=>bumpStat(x,'pulled'));
+  // replacements go in the same slots
+  const repl=fresh.slice();
+  lastPicks=lastPicks.map((x,i)=>idx.includes(i)?(repl.length?repl.shift():null):x).filter(Boolean);
+  saveStats();
+  if(curHist){curHist.picks=lastPicks.map(x=>({c:x.c,p:x.p}));saveHistory();renderHistory()}
+  const short=fresh.length<out.length?'No more prompts left to replace '+(out.length-fresh.length)+'.':'';
+  renderResult('Sent back '+out.length+(out.length===1?' prompt':' prompts')+'. '+short);
+  render();
+}
 
 function pullText(pk=lastPicks){return pk.map((x,i)=>(i+1)+'. '+x.p+' — '+x.c).join('\n')+'\n'}
 if(document.fonts)document.fonts.load('16px OpenDyslexic');
@@ -635,8 +676,9 @@ function saveHistory(){
   if(histDoc&&histReady)histDoc.set({json:JSON.stringify(pulls)}).catch(()=>{});
 }
 function addHistory(cats,picks){
-  pulls.unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),t:new Date().toISOString(),cats:cats.slice(),picks:picks.map(x=>({c:x.c,p:x.p}))});
-  saveHistory();renderHistory();
+  const h={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),t:new Date().toISOString(),cats:cats.slice(),picks:picks.map(x=>({c:x.c,p:x.p}))};
+  pulls.unshift(h);
+  saveHistory();renderHistory();return h;
 }
 const fmtDate=iso=>new Date(iso).toLocaleString([],{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const localDay=iso=>{const d=new Date(iso);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
@@ -689,6 +731,16 @@ $('hClearAll').onclick=async()=>{if(!pulls.length)return;if(await askYes('Delete
     pulls=remote.concat(pulls.filter(x=>!ids.has(x.id))).sort((a,b)=>a.t<b.t?1:-1);
     histReady=true;saveHistory();renderHistory();
   }else if(!(sn.metadata&&sn.metadata.fromCache)){histReady=true;if(pulls.length)saveHistory()}
+}catch(e){}})();
+(async()=>{try{
+  const db=await claude.use('db');if(!db)return;
+  statsDoc=db.doc('tbr/stats');
+  const sn=await statsDoc.get();
+  if(sn.exists&&sn.data().json){
+    const remote=JSON.parse(sn.data().json);
+    Object.keys(stats).forEach(k=>{const r=remote[k]||(remote[k]={pulled:0,vetoed:0});r.pulled=Math.max(r.pulled,stats[k].pulled);r.vetoed=Math.max(r.vetoed,stats[k].vetoed)});
+    stats=remote;statsReady=true;saveStats();render();
+  }else if(!(sn.metadata&&sn.metadata.fromCache)){statsReady=true;if(Object.keys(stats).length)saveStats()}
 }catch(e){}})();
 renderHistory();
 showView(location.hash.slice(1),false);
