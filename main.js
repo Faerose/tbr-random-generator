@@ -10,6 +10,7 @@ function createWindow() {
     width: 900,
     height: 800,
     title: 'TBR Random Generator',
+    icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: true }
   });
   win.webContents.on('context-menu', (_e, params) => {
