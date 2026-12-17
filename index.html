@@ -578,6 +578,11 @@ const STYLES={
   Indigo:{light:P('#eef0fb','#ffffff','#1d2150','#4a55d6'),dark:P('#10131c','#1a1f2d','#e6e9f2','#7aa2ff')},
   Mono:{light:P('#f2f2f2','#ffffff','#1a1a1a','#444444'),dark:P('#161616','#222222','#eeeeee','#bbbbbb')}
 };
+function hslHex(h,sat,l){sat/=100;l/=100;const a=sat*Math.min(l,1-l),f=n=>{const k=(n+h/30)%12;return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0')};return '#'+f(0)+f(8)+f(4)}
+function hexHue(h){const n=parseInt(h.slice(1),16),r=(n>>16&255)/255,g=(n>>8&255)/255,b=(n&255)/255,mx=Math.max(r,g,b),d=mx-Math.min(r,g,b);if(!d)return {h:0,s:0};let H=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;H=(H*60+360)%360;const l=(mx+mx-d)/2;return {h:H,s:Math.min(100,d/(1-Math.abs(2*l-1)||1)*100)}}
+// build a full light+dark style from one picked color
+function styleFromColor(hex){const {h,s}=hexHue(hex),t=Math.min(s,60),g=s<8?0:1;
+  return {light:P(hslHex(h,t*.5*g,95),'#ffffff',hslHex(h,t*.4*g,14),hex),dark:P(hslHex(h,t*.3*g,10),hslHex(h,t*.3*g,15),hslHex(h,t*.3*g,92),hslHex(h,Math.max(s,45),68))}}
 const THEME_KEY='tbr-theme-v2';
 const mq=window.matchMedia?matchMedia('(prefers-color-scheme: dark)'):{matches:false};
 let theme=null; // null = default (Rose, follow system); else {style,mode,font,size,custom?:{light,dark}}
@@ -617,6 +622,7 @@ async function themeDialog(){
   const cur=Object.assign({style:'Rose',mode:'system',font:FONTS[0][1],size:16},theme||{});
   let working=theme?cur:null;
   const body='<div class="mute">Color style</div><div>'+Object.keys(STYLES).map(n=>'<button class="sec sm pre" data-p="'+n+'"><span class="themeSw" style="background:'+STYLES[n].light.acc+'"></span><span class="themeSw" style="background:'+STYLES[n].dark.bg+'"></span>'+n+'</button>').join('')+'</div>'
+   +'<div class="crow"><span>Pick any color for a style</span><input type="color" id="tPick"></div>'
    +'<div class="crow"><span>Mode</span><span id="tMode">'+[['system','Follow system'],['light','Light'],['dark','Dark']].map(([v,l])=>'<label style="margin-left:8px"><input type="radio" name="tmode" value="'+v+'"> '+l+'</label>').join('')+'</span></div>'
    +'<div class="crow"><span>Font</span><select id="tFont">'+FONTS.map(f=>'<option value="'+esc(f[1])+'">'+f[0]+'</option>').join('')+'</select></div>'
    +'<div class="crow"><span>Text size</span><input type="range" id="tSize" min="12" max="24" step="1"></div>'
@@ -626,12 +632,13 @@ async function themeDialog(){
   const sync=()=>{
     $('tFont').value=cur.font;$('tSize').value=cur.size;
     document.querySelectorAll('#tMode input').forEach(r=>r.checked=r.value===cur.mode);
-    const pal=palette(cur);['bg','card','ink','acc'].forEach(k=>$('t_'+k).value=pal[k]);
+    const pal=palette(cur);$('tPick').value=pal.acc;['bg','card','ink','acc'].forEach(k=>$('t_'+k).value=pal[k]);
     $('tWhich').textContent='('+resolveMode(cur)+' mode)';
   };
   const live=()=>{working=Object.assign({},cur);applyTheme(working);sync()};
   sync();
   document.querySelectorAll('#mBody [data-p]').forEach(b=>b.onclick=()=>{cur.style=b.dataset.p;live()});
+  $('tPick').oninput=()=>{cur.custom=styleFromColor($('tPick').value);cur.style='custom';live()};
   document.querySelectorAll('#tMode input').forEach(r=>r.onchange=()=>{cur.mode=r.value;live()});
   $('tFont').onchange=()=>{cur.font=$('tFont').value;live()};
   $('tSize').oninput=()=>{cur.size=+$('tSize').value;live()};
