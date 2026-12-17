@@ -20,10 +20,12 @@
     "files": [
       "main.js",
       "index.html",
+      "build/icon.png",
       "package.json"
     ],
     "win": {
       "target": "nsis",
+      "icon": "build/icon.png",
       "artifactName": "TBR-Random-Generator-Setup-${version}.${ext}"
     },
     "nsis": {
