@@ -5,6 +5,7 @@ A single-page web app (`index.html`) for a to-be-read random prompt generator.
 - Add categories and prompts by typing/pasting (one prompt per line) or by uploading `.txt` files (one prompt per line; the file name becomes the category).
 - Generate a random prompt from one category or from all of them.
 - **My Books** page (with a random book picker): enter books yourself (title, author, Owned, Kindle+) or upload a `.txt` file with one `title, author, owned, kindle+, audiobook` per line (missing owned/kindle+/audiobook = no, anything present = yes). Books are only what you enter; nothing is looked up online.
+- **Tags**: two default tag lists (genre and trope) you click on each book (🏷️ Tags); add your own tags, or upload a `.txt` file like `genre: cozy, sports romance` (list name, colon, comma-separated tags; duplicates skipped). Filter the book list by tag.
 - View, rename, edit and delete categories and prompts.
 - Data is saved in the browser (localStorage). Inside Claude's artifact viewer it is also saved to the artifact's online storage.
 
