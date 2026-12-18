@@ -152,16 +152,16 @@ textarea{min-height:90px}
   <h2>Add a book</h2>
   <div class="row"><input type="text" id="libTitle" class="grow" placeholder="Title" aria-label="Title" list="libTitles"><input type="text" id="libAuthor" class="grow" placeholder="Author" aria-label="Author" list="libAuthors"></div>
   <datalist id="libTitles"></datalist><datalist id="libAuthors"></datalist>
-  <div class="row"><label><input type="checkbox" id="libOwned"> 📚 Owned</label><label><input type="checkbox" id="libKindle"> 📱 Kindle+</label><button id="libAdd">Add book</button></div>
+  <div class="row"><label><input type="checkbox" id="libOwned"> 📚 Owned</label><label><input type="checkbox" id="libKindle"> 📱 Kindle+</label><label><input type="checkbox" id="libAudio"> 🎧 Audiobook</label><button id="libAdd">Add book</button></div>
   <div class="mute">Leave both boxes unticked for a book you want to read. Typing a title or author suggests ones already in your list.</div>
   <div class="row"><button class="sec sm" id="libUp">📄 Upload a .txt file</button><input type="file" id="libFile" accept=".txt,text/plain" style="display:none"></div>
-  <div class="mute">File format, one book per line: <code>title, author, owned, kindle+</code>. If the owned or kindle+ part is left off, it counts as no; if anything is there (e.g. <code>owned</code>), it counts as yes. Example: <code>Dune, Frank Herbert, owned, kindle+</code></div>
+  <div class="mute">File format, one book per line: <code>title, author, owned, kindle+, audiobook</code>. If the owned, kindle+ or audiobook part is left off, it counts as no; if anything is there (e.g. <code>owned</code>), it counts as yes. Example: <code>Dune, Frank Herbert, owned, kindle+, audiobook</code></div>
   <div id="libMsg" class="mute" style="margin-top:6px"></div>
 </div>
 <div class="card">
   <h2>Your list <span class="mute" id="libCount"></span></h2>
   <div class="row"><input type="text" id="libSearch" class="grow" placeholder="Search title or author" aria-label="Search">
-    <select id="libFilter" style="width:auto" aria-label="Filter"><option value="all">All</option><option value="owned">Owned</option><option value="kindle">Kindle+</option><option value="want">Want to read (not owned)</option></select></div>
+    <select id="libFilter" style="width:auto" aria-label="Filter"><option value="all">All</option><option value="owned">Owned</option><option value="kindle">Kindle+</option><option value="audio">Audiobook</option><option value="want">Want to read (not owned)</option></select></div>
   <div id="libList"></div>
 </div>
 </div>
@@ -706,27 +706,27 @@ function renderLib(){
   const q=norm($('libSearch').value||''),f=$('libFilter').value;
   const rows=library.map((b,i)=>({b,i})).filter(({b})=>{
     if(q&&!norm(b.title+' '+(b.author||'')).includes(q))return false;
-    return f==='all'||(f==='owned'&&b.owned)||(f==='kindle'&&b.kindle)||(f==='want'&&!b.owned);
+    return f==='all'||(f==='owned'&&b.owned)||(f==='kindle'&&b.kindle)||(f==='audio'&&b.audio)||(f==='want'&&!b.owned);
   }).sort((x,y)=>x.b.title.localeCompare(y.b.title));
   const box=$('libList');
   if(!rows.length){box.innerHTML='<div class="mute">'+(library.length?'No books match.':'No books yet — add one above.')+'</div>';return}
   box.innerHTML=rows.map(({b,i})=>'<div class="crow" style="flex-wrap:wrap;gap:6px"><span style="flex:1 1 200px"><b>'+esc(b.title)+'</b>'+(b.author?' <span class="mute">by '+esc(b.author)+'</span>':'')+'</span>'
-    +'<label><input type="checkbox" data-lt="owned" data-i="'+i+'"'+(b.owned?' checked':'')+'> Owned</label> <label><input type="checkbox" data-lt="kindle" data-i="'+i+'"'+(b.kindle?' checked':'')+'> Kindle+</label> <button class="sec sm" data-ld="'+i+'">✕</button></div>').join('');
+    +'<label><input type="checkbox" data-lt="owned" data-i="'+i+'"'+(b.owned?' checked':'')+'> Owned</label> <label><input type="checkbox" data-lt="kindle" data-i="'+i+'"'+(b.kindle?' checked':'')+'> Kindle+</label> <label><input type="checkbox" data-lt="audio" data-i="'+i+'"'+(b.audio?' checked':'')+'> Audiobook</label> <button class="sec sm" data-ld="'+i+'">✕</button></div>').join('');
 }
 $('libAdd').onclick=()=>{
   const title=$('libTitle').value.trim().replace(/\s+/g,' '),author=$('libAuthor').value.trim().replace(/\s+/g,' ');
   const m=$('libMsg');
   if(!title){m.textContent='Enter a title first.';return}
-  const nb={title,author,owned:$('libOwned').checked,kindle:$('libKindle').checked};
+  const nb={title,author,owned:$('libOwned').checked,kindle:$('libKindle').checked,audio:$('libAudio').checked};
   const ex=library.find(b=>libKey(b)===libKey(nb));
-  if(ex){ex.owned=ex.owned||nb.owned;ex.kindle=ex.kindle||nb.kindle;m.textContent='Already in your list — updated its checkboxes.'}
+  if(ex){ex.owned=ex.owned||nb.owned;ex.kindle=ex.kindle||nb.kindle;ex.audio=ex.audio||nb.audio;m.textContent='Already in your list — updated its checkboxes.'}
   else{library.push(nb);m.textContent='Added “'+title+'”.'}
-  saveLib();$('libTitle').value='';$('libAuthor').value='';$('libOwned').checked=false;$('libKindle').checked=false;renderLib();$('libTitle').focus();
+  saveLib();$('libTitle').value='';$('libAuthor').value='';$('libOwned').checked=false;$('libKindle').checked=false;$('libAudio').checked=false;renderLib();$('libTitle').focus();
 };
 ['libTitle','libAuthor'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter')$('libAdd').click()}));
 $('libTitle').addEventListener('change',()=>{ // pick an existing book from the list: fill author and boxes
   const t=norm($('libTitle').value);const b=library.find(x=>norm(x.title)===t);
-  if(b){if(!$('libAuthor').value)$('libAuthor').value=b.author||'';$('libOwned').checked=!!b.owned;$('libKindle').checked=!!b.kindle}
+  if(b){if(!$('libAuthor').value)$('libAuthor').value=b.author||'';$('libOwned').checked=!!b.owned;$('libKindle').checked=!!b.kindle;$('libAudio').checked=!!b.audio}
 });
 $('libSearch').oninput=renderLib;$('libFilter').onchange=renderLib;
 $('libList').addEventListener('change',e=>{const t=e.target.dataset.lt;if(!t)return;library[+e.target.dataset.i][t]=e.target.checked;saveLib();renderLib()});
@@ -740,7 +740,7 @@ function parseLibText(txt){
     const f=line.split(',').map(x=>x.trim().replace(/\s+/g,' '));
     if(!f[0])return;
     const yes=v=>!!v&&!/^(no|n|false|0)$/i.test(v);
-    out.push({title:f[0],author:f[1]||'',owned:yes(f[2]),kindle:yes(f[3])});
+    out.push({title:f[0],author:f[1]||'',owned:yes(f[2]),kindle:yes(f[3]),audio:yes(f[4])});
   });
   return out;
 }
@@ -751,7 +751,7 @@ $('libFile').onchange=async()=>{
   let added=0,updated=0;
   items.forEach(nb=>{
     const ex=library.find(b=>libKey(b)===libKey(nb));
-    if(ex){if((nb.owned&&!ex.owned)||(nb.kindle&&!ex.kindle))updated++;ex.owned=ex.owned||nb.owned;ex.kindle=ex.kindle||nb.kindle}
+    if(ex){if((nb.owned&&!ex.owned)||(nb.kindle&&!ex.kindle)||(nb.audio&&!ex.audio))updated++;ex.owned=ex.owned||nb.owned;ex.kindle=ex.kindle||nb.kindle;ex.audio=ex.audio||nb.audio}
     else{library.push(nb);added++}
   });
   saveLib();renderLib();$('libFile').value='';
