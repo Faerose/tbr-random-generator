@@ -772,7 +772,7 @@ function renderLib(){
 function renderTagMgr(){
   const n=Object.keys(tagLists).reduce((a,l)=>a+tagLists[l].length,0);
   $('tagBadge').textContent='('+n+')';
-  $('tagMgr').innerHTML=Object.keys(tagLists).map((l,n)=>'<div style="margin:10px 0;'+(n?'border-top:1px solid var(--line);padding-top:14px;margin-top:18px':'')+'"><b>'+esc(l)+'</b> <span class="mute">('+tagLists[l].length+')</span>'
+  $('tagMgr').innerHTML=Object.keys(tagLists).map((l,n)=>'<div style="margin:10px 0;'+(n?'border-top:1px solid var(--line);padding-top:14px;margin-top:18px':'')+'"><b style="font-size:1.25rem;text-transform:capitalize">'+esc(l)+'</b> <span class="mute">('+tagLists[l].length+')</span>'
     +(tagLists[l].length?tagLists[l].map((t,k)=>'<div class="crow"><span>'+esc(t)+'</span><span><button class="sec sm" data-te="'+esc(l)+'" data-k="'+k+'">Edit</button> <button class="sec sm" data-td="'+esc(l)+'" data-k="'+k+'">✕</button></span></div>').join(''):'<div class="mute">None yet.</div>')+'</div>').join('');
 }
 $('tagMgr').addEventListener('click',async e=>{
