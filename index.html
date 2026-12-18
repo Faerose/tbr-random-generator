@@ -42,6 +42,9 @@ textarea{min-height:90px}
 .p{display:flex;gap:6px;align-items:center;padding:4px 0}
 .p span{flex:1;word-break:break-word}
 .mute{color:var(--mute);font-size:.9rem}
+.chip{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:.85rem;margin:2px}
+.chip.on{background:var(--acc);color:var(--acc-ink,#fff);border-color:var(--acc)}
+.tagpanel{flex:1 1 100%;border-top:1px dashed var(--line);padding-top:6px}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
 #modal .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;max-width:440px;width:100%}
 #modal .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
@@ -159,8 +162,17 @@ textarea{min-height:90px}
   <div id="libMsg" class="mute" style="margin-top:6px"></div>
 </div>
 <div class="card">
+  <h2>Tag lists</h2>
+  <div class="mute">Open a book's 🏷️ Tags in your list below and click tags to apply them. Add your own tags here, or upload a .txt file of comma-separated tags that starts with the list name and a colon, e.g. <code>genre: cozy, sports romance</code> or <code>trope: love triangle, amnesia</code>. Duplicates are skipped.</div>
+  <div class="row"><b>Genre</b><input type="text" id="tagIn_genre" class="grow" placeholder="New genre tag(s), comma separated" aria-label="New genre tag"><button class="sec sm" id="tagAdd_genre">Add</button></div>
+  <div class="row"><b>Trope</b><input type="text" id="tagIn_trope" class="grow" placeholder="New trope tag(s), comma separated" aria-label="New trope tag"><button class="sec sm" id="tagAdd_trope">Add</button></div>
+  <div class="row"><button class="sec sm" id="tagUp">📄 Upload a tag list (.txt)</button><input type="file" id="tagFile" accept=".txt,text/plain" style="display:none"></div>
+  <div id="tagMsg" class="mute"></div>
+</div>
+<div class="card">
   <h2>Your list <span class="mute" id="libCount"></span></h2>
   <div class="row"><input type="text" id="libSearch" class="grow" placeholder="Search title or author" aria-label="Search">
+    <select id="libTagFilter" style="width:auto" aria-label="Filter by tag"></select>
     <select id="libFilter" style="width:auto" aria-label="Filter"><option value="all">All</option><option value="owned">Owned</option><option value="kindle">Kindle+</option><option value="audio">Audiobook</option><option value="want">Want to read (not owned)</option></select>
     <button id="libPick">🎲 Pick a random book</button></div>
   <div id="libPicked" style="display:none;text-align:center;font-size:1.3rem;padding:18px 12px;border:2px dashed var(--line);border-radius:10px;margin:8px 0"></div>
@@ -699,11 +711,37 @@ function saveLib(){try{localStorage.setItem(LIB_KEY,JSON.stringify(library))}cat
   if(sn.exists&&sn.data().json){library=JSON.parse(sn.data().json);try{localStorage.setItem(LIB_KEY,JSON.stringify(library))}catch(e){}libReady=true;renderLib()}
   else if(!sn.metadata||!sn.metadata.fromCache){libReady=true;if(library.length)saveLib()}
 }catch(e){}})();
+const TAGS_KEY='tbr-tags-v1';
+const TAG_DEFAULTS={
+  genre:['dark romance','romance','romantasy','scifi','fantasy','contemporary','mystery','thriller','horror','historical','literary','true crime','academia'],
+  trope:['stalker','vampire','werewolf','second chance','grumpy sunshine','enemies to lovers','gothic','friends to lovers','fake dating','marriage of convenience','forced proximity','chosen one','morally gray','secret royalty','hidden heir','unreliable narrator','heist','deadly trials','time loop','small town','cowboy','biker','military','haunted house','ghost','monster']};
+let tagLists=null;try{tagLists=JSON.parse(localStorage.getItem(TAGS_KEY)||'null')}catch(e){}
+function fixTags(){if(!tagLists||typeof tagLists!=='object')tagLists={};Object.keys(TAG_DEFAULTS).forEach(k=>{if(!Array.isArray(tagLists[k]))tagLists[k]=TAG_DEFAULTS[k].slice()})}
+fixTags();
+let tagDoc=null,tagReady=false;
+function saveTags(){try{localStorage.setItem(TAGS_KEY,JSON.stringify(tagLists))}catch(e){}
+  if(tagDoc&&tagReady)tagDoc.set({json:JSON.stringify(tagLists)}).catch(()=>{})}
+(async()=>{try{
+  const db=await claude.use('db');if(!db)return;
+  tagDoc=db.doc('tbr/tags');
+  const sn=await tagDoc.get();
+  if(sn.exists&&sn.data().json){tagLists=JSON.parse(sn.data().json);fixTags();try{localStorage.setItem(TAGS_KEY,JSON.stringify(tagLists))}catch(e){}tagReady=true;renderLib()}
+  else if(!sn.metadata||!sn.metadata.fromCache){tagReady=true;saveTags()}
+}catch(e){}})();
+const openTags=new Set();
+// add tags to a list (case-insensitive, no duplicates); returns how many were new
+function addTags(list,arr){
+  const have=new Set(tagLists[list].map(norm));let n=0;
+  arr.map(t=>t.trim().replace(/\s+/g,' ')).filter(Boolean).forEach(t=>{if(!have.has(norm(t))){have.add(norm(t));tagLists[list].push(t);n++}});
+  return n;
+}
+const bookHas=(b,list,t)=>!!(b.tags&&b.tags[list]&&b.tags[list].some(x=>norm(x)===norm(t)));
 const libKey=b=>norm(b.title)+'|'+norm(b.author||'');
 function libVisible(){
-  const q=norm($('libSearch').value||''),f=$('libFilter').value;
+  const q=norm($('libSearch').value||''),f=$('libFilter').value,tf=$('libTagFilter').value;
   return library.map((b,i)=>({b,i})).filter(({b})=>{
     if(q&&!norm(b.title+' '+(b.author||'')).includes(q))return false;
+    if(tf){const [l,...r]=tf.split(':');if(!bookHas(b,l,r.join(':')))return false}
     return f==='all'||(f==='owned'&&b.owned)||(f==='kindle'&&b.kindle)||(f==='audio'&&b.audio)||(f==='want'&&!b.owned);
   }).sort((x,y)=>x.b.title.localeCompare(y.b.title));
 }
@@ -712,12 +750,36 @@ function renderLib(){
   const uniq=a=>[...new Set(a.filter(Boolean))];
   $('libTitles').innerHTML=uniq(library.map(b=>b.title)).map(t=>'<option value="'+esc(t)+'">').join('');
   $('libAuthors').innerHTML=uniq(library.map(b=>b.author)).map(t=>'<option value="'+esc(t)+'">').join('');
+  const tfs=$('libTagFilter'),tfv=tfs.value;
+  tfs.innerHTML='<option value="">Any tag</option>'+Object.keys(tagLists).map(l=>'<optgroup label="'+esc(l)+'">'+tagLists[l].map(t=>'<option value="'+esc(l+':'+t)+'">'+esc(t)+'</option>').join('')+'</optgroup>').join('');
+  tfs.value=tfv;if(tfs.value!==tfv)tfs.value='';
   const rows=libVisible();
   const box=$('libList');
   if(!rows.length){box.innerHTML='<div class="mute">'+(library.length?'No books match.':'No books yet — add one above.')+'</div>';return}
   box.innerHTML=rows.map(({b,i})=>'<div class="crow" style="flex-wrap:wrap;gap:6px"><span style="flex:1 1 200px"><b>'+esc(b.title)+'</b>'+(b.author?' <span class="mute">by '+esc(b.author)+'</span>':'')+'</span>'
-    +'<label><input type="checkbox" data-lt="owned" data-i="'+i+'"'+(b.owned?' checked':'')+'> Owned</label> <label><input type="checkbox" data-lt="kindle" data-i="'+i+'"'+(b.kindle?' checked':'')+'> Kindle+</label> <label><input type="checkbox" data-lt="audio" data-i="'+i+'"'+(b.audio?' checked':'')+'> Audiobook</label> <button class="sec sm" data-ld="'+i+'">✕</button></div>').join('');
+    +'<label><input type="checkbox" data-lt="owned" data-i="'+i+'"'+(b.owned?' checked':'')+'> Owned</label> <label><input type="checkbox" data-lt="kindle" data-i="'+i+'"'+(b.kindle?' checked':'')+'> Kindle+</label> <label><input type="checkbox" data-lt="audio" data-i="'+i+'"'+(b.audio?' checked':'')+'> Audiobook</label> <button class="sec sm" data-lg="'+i+'">🏷️ Tags</button> <button class="sec sm" data-ld="'+i+'">✕</button>'
+    +bookTagHtml(b,i)+'</div>').join('');
 }
+function bookTagHtml(b,i){
+  const sel=Object.keys(tagLists).flatMap(l=>(b.tags&&b.tags[l]||[]).map(t=>t));
+  let h=sel.length?'<div class="mute" style="flex:1 1 100%">'+sel.map(esc).join(' · ')+'</div>':'';
+  if(openTags.has(libKey(b)))h+='<div class="tagpanel">'+Object.keys(tagLists).map(l=>'<div><b>'+esc(l)+'</b><br>'+tagLists[l].map(t=>'<button class="chip'+(bookHas(b,l,t)?' on':'')+'" data-tl="'+esc(l)+'" data-tt="'+esc(t)+'" data-i="'+i+'">'+esc(t)+'</button>').join('')+'</div>').join('')+'</div>';
+  return h;
+}
+function tagAddFromInput(l){const n=addTags(l,$('tagIn_'+l).value.split(','));saveTags();$('tagIn_'+l).value='';renderLib();
+  $('tagMsg').textContent=n?'Added '+n+' new '+l+' tag'+(n===1?'':'s')+'.':'Nothing new to add — already in the '+l+' list.'}
+Object.keys(TAG_DEFAULTS).forEach(l=>{$('tagAdd_'+l).onclick=()=>tagAddFromInput(l);$('tagIn_'+l).addEventListener('keydown',e=>{if(e.key==='Enter')tagAddFromInput(l)})});
+$('tagUp').onclick=()=>$('tagFile').click();
+$('tagFile').onchange=async()=>{
+  const file=$('tagFile').files[0];if(!file)return;
+  const txt=(await file.text()).replace(/^\uFEFF/,'').trim();$('tagFile').value='';
+  const m=txt.match(/^([^:,\n]+):([\s\S]*)$/);
+  if(!m){$('tagMsg').textContent='Start the file with the list name and a colon, e.g. "genre: cozy, sports romance".';return}
+  const name=norm(m[1]);
+  if(!tagLists[name])tagLists[name]=[];
+  const n=addTags(name,m[2].split(/[,\n]/));saveTags();renderLib();
+  $('tagMsg').textContent='Added '+n+' new tag'+(n===1?'':'s')+' to "'+name+'".';
+};
 $('libAdd').onclick=()=>{
   const title=$('libTitle').value.trim().replace(/\s+/g,' '),author=$('libAuthor').value.trim().replace(/\s+/g,' ');
   const m=$('libMsg');
@@ -742,7 +804,14 @@ $('libPick').onclick=()=>{
 };
 $('libSearch').oninput=renderLib;$('libFilter').onchange=renderLib;
 $('libList').addEventListener('change',e=>{const t=e.target.dataset.lt;if(!t)return;library[+e.target.dataset.i][t]=e.target.checked;saveLib();renderLib()});
-$('libList').addEventListener('click',async e=>{const d=e.target.dataset.ld;if(d===undefined)return;
+$('libTagFilter').onchange=renderLib;
+$('libList').addEventListener('click',async e=>{
+  const g=e.target.dataset.lg;
+  if(g!==undefined){const k=libKey(library[+g]);openTags.has(k)?openTags.delete(k):openTags.add(k);renderLib();return}
+  const tl=e.target.dataset.tl;
+  if(tl){const b=library[+e.target.dataset.i],t=e.target.dataset.tt;b.tags=b.tags||{};const a=b.tags[tl]=b.tags[tl]||[];
+    const ix=a.findIndex(x=>norm(x)===norm(t));ix>=0?a.splice(ix,1):a.push(t);saveLib();renderLib();return}
+  const d=e.target.dataset.ld;if(d===undefined)return;
   const b=library[+d];if(!await askYes('Remove book','Remove "'+b.title+'" from your list?','Remove'))return;library.splice(+d,1);saveLib();renderLib()});
 
 function parseLibText(txt){
