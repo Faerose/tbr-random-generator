@@ -154,6 +154,8 @@ textarea{min-height:90px}
   <datalist id="libTitles"></datalist><datalist id="libAuthors"></datalist>
   <div class="row"><label><input type="checkbox" id="libOwned"> 📚 Owned</label><label><input type="checkbox" id="libKindle"> 📱 Kindle+</label><button id="libAdd">Add book</button></div>
   <div class="mute">Leave both boxes unticked for a book you want to read. Typing a title or author suggests ones already in your list.</div>
+  <div class="row"><button class="sec sm" id="libUp">📄 Upload a .txt file</button><input type="file" id="libFile" accept=".txt,text/plain" style="display:none"></div>
+  <div class="mute">File format, one book per line: <code>title, author, owned, kindle+</code>. If the owned or kindle+ part is left off, it counts as no; if anything is there (e.g. <code>owned</code>), it counts as yes. Example: <code>Dune, Frank Herbert, owned, kindle+</code></div>
   <div id="libMsg" class="mute" style="margin-top:6px"></div>
 </div>
 <div class="card">
@@ -730,6 +732,31 @@ $('libSearch').oninput=renderLib;$('libFilter').onchange=renderLib;
 $('libList').addEventListener('change',e=>{const t=e.target.dataset.lt;if(!t)return;library[+e.target.dataset.i][t]=e.target.checked;saveLib();renderLib()});
 $('libList').addEventListener('click',async e=>{const d=e.target.dataset.ld;if(d===undefined)return;
   const b=library[+d];if(!await askYes('Remove book','Remove "'+b.title+'" from your list?','Remove'))return;library.splice(+d,1);saveLib();renderLib()});
+
+function parseLibText(txt){
+  const out=[];
+  txt.replace(/^\uFEFF/,'').split(/\r?\n/).forEach(line=>{
+    line=line.trim();if(!line)return;
+    const f=line.split(',').map(x=>x.trim().replace(/\s+/g,' '));
+    if(!f[0])return;
+    const yes=v=>!!v&&!/^(no|n|false|0)$/i.test(v);
+    out.push({title:f[0],author:f[1]||'',owned:yes(f[2]),kindle:yes(f[3])});
+  });
+  return out;
+}
+$('libUp').onclick=()=>$('libFile').click();
+$('libFile').onchange=async()=>{
+  const file=$('libFile').files[0];if(!file)return;
+  const items=parseLibText(await file.text());
+  let added=0,updated=0;
+  items.forEach(nb=>{
+    const ex=library.find(b=>libKey(b)===libKey(nb));
+    if(ex){if((nb.owned&&!ex.owned)||(nb.kindle&&!ex.kindle))updated++;ex.owned=ex.owned||nb.owned;ex.kindle=ex.kindle||nb.kindle}
+    else{library.push(nb);added++}
+  });
+  saveLib();renderLib();$('libFile').value='';
+  $('libMsg').textContent=items.length?'Imported '+added+' new book'+(added===1?'':'s')+(updated?', updated '+updated+' existing':'')+(items.length-added-updated?', skipped '+(items.length-added-updated)+' duplicate'+(items.length-added-updated===1?'':'s'):'')+'.':'No books found in that file.';
+};
 $('goLib').onclick=()=>showView('library');
 renderLib();
 $('themeBtn').onclick=themeDialog;
