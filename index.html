@@ -73,7 +73,7 @@ textarea{min-height:90px}
 <div id="view-main">
 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1>📚 TBR Random Generator</h1><button class="sec sm" id="themeBtn">🎨 Appearance</button></div>
 <div id="installRow" style="display:none"><button class="sec sm" id="installBtn"></button></div>
-<div class="row" style="margin-top:0"><button class="sec" id="goCats">🏷️ Categories <span class="mute" id="catCountBadge"></span></button><button class="sec" id="goHist">📜 History <span class="mute" id="histBadge"></span></button></div>
+<div class="row" style="margin-top:0"><button class="sec" id="goCats">🏷️ Categories <span class="mute" id="catCountBadge"></span></button><button class="sec" id="goHist">📜 History <span class="mute" id="histBadge"></span></button><button class="sec" id="goLib">📖 My Books <span class="mute" id="libBadge"></span></button></div>
 
 <div class="card">
   <h2>Generate</h2>
@@ -144,6 +144,23 @@ textarea{min-height:90px}
   <div class="mute noprint">Tick prompts off as you complete them (saved automatically). Print gives a clean page with empty boxes to tick by hand.</div>
   <div class="row noprint"><button id="clPrint">🖨️ Print</button><button id="clPdf">📄 Download PDF (fillable)</button><button class="sec sm" id="clReset">Clear ticks</button><span class="mute" id="clProgress"></span></div>
   <ul id="clList"></ul>
+</div>
+</div>
+<div id="view-library" style="display:none">
+<div class="row"><button class="sec back">← Back</button><h1 style="margin:0">📖 My Books</h1></div>
+<div class="card">
+  <h2>Add a book</h2>
+  <div class="row"><input type="text" id="libTitle" class="grow" placeholder="Title" aria-label="Title" list="libTitles"><input type="text" id="libAuthor" class="grow" placeholder="Author" aria-label="Author" list="libAuthors"></div>
+  <datalist id="libTitles"></datalist><datalist id="libAuthors"></datalist>
+  <div class="row"><label><input type="checkbox" id="libOwned"> 📚 Owned</label><label><input type="checkbox" id="libKindle"> 📱 Kindle+</label><button id="libAdd">Add book</button></div>
+  <div class="mute">Leave both boxes unticked for a book you want to read. Typing a title or author suggests ones already in your list.</div>
+  <div id="libMsg" class="mute" style="margin-top:6px"></div>
+</div>
+<div class="card">
+  <h2>Your list <span class="mute" id="libCount"></span></h2>
+  <div class="row"><input type="text" id="libSearch" class="grow" placeholder="Search title or author" aria-label="Search">
+    <select id="libFilter" style="width:auto" aria-label="Filter"><option value="all">All</option><option value="owned">Owned</option><option value="kindle">Kindle+</option><option value="want">Want to read (not owned)</option></select></div>
+  <div id="libList"></div>
 </div>
 </div>
 <div id="view-cats" style="display:none">
@@ -652,7 +669,7 @@ async function themeDialog(){
 }
 
 // ---- pages ----
-const VIEWS={main:'view-main',history:'view-history',categories:'view-cats',checklist:'view-checklist'};
+const VIEWS={main:'view-main',history:'view-history',categories:'view-cats',checklist:'view-checklist',library:'view-library'};
 function showView(v,push){
   if(!VIEWS[v])v='main';
   Object.keys(VIEWS).forEach(k=>$(VIEWS[k]).style.display=k===v?'':'none');
@@ -664,6 +681,57 @@ $('goHist').onclick=()=>showView('history');
 document.querySelectorAll('.back').forEach(b=>b.onclick=()=>showView('main'));
 window.addEventListener('hashchange',()=>showView(location.hash.slice(1),false));
 function updBadges(){$('catCountBadge').textContent='('+Object.keys(data).length+')';$('histBadge').textContent='('+pulls.length+')'}
+
+// ---- library ----
+const LIB_KEY='tbr-library-v1';
+let library=[];try{library=JSON.parse(localStorage.getItem(LIB_KEY)||'[]')||[]}catch(e){}
+let libDoc=null,libReady=false;
+function saveLib(){try{localStorage.setItem(LIB_KEY,JSON.stringify(library))}catch(e){}
+  if(libDoc&&libReady)libDoc.set({json:JSON.stringify(library)}).catch(()=>{})}
+(async()=>{try{
+  const db=await claude.use('db');if(!db)return;
+  libDoc=db.doc('tbr/library');
+  const sn=await libDoc.get();
+  if(sn.exists&&sn.data().json){library=JSON.parse(sn.data().json);try{localStorage.setItem(LIB_KEY,JSON.stringify(library))}catch(e){}libReady=true;renderLib()}
+  else if(!sn.metadata||!sn.metadata.fromCache){libReady=true;if(library.length)saveLib()}
+}catch(e){}})();
+const libKey=b=>norm(b.title)+'|'+norm(b.author||'');
+function renderLib(){
+  $('libBadge').textContent='('+library.length+')';$('libCount').textContent='('+library.length+')';
+  const uniq=a=>[...new Set(a.filter(Boolean))];
+  $('libTitles').innerHTML=uniq(library.map(b=>b.title)).map(t=>'<option value="'+esc(t)+'">').join('');
+  $('libAuthors').innerHTML=uniq(library.map(b=>b.author)).map(t=>'<option value="'+esc(t)+'">').join('');
+  const q=norm($('libSearch').value||''),f=$('libFilter').value;
+  const rows=library.map((b,i)=>({b,i})).filter(({b})=>{
+    if(q&&!norm(b.title+' '+(b.author||'')).includes(q))return false;
+    return f==='all'||(f==='owned'&&b.owned)||(f==='kindle'&&b.kindle)||(f==='want'&&!b.owned);
+  }).sort((x,y)=>x.b.title.localeCompare(y.b.title));
+  const box=$('libList');
+  if(!rows.length){box.innerHTML='<div class="mute">'+(library.length?'No books match.':'No books yet — add one above.')+'</div>';return}
+  box.innerHTML=rows.map(({b,i})=>'<div class="crow" style="flex-wrap:wrap;gap:6px"><span style="flex:1 1 200px"><b>'+esc(b.title)+'</b>'+(b.author?' <span class="mute">by '+esc(b.author)+'</span>':'')+'</span>'
+    +'<label><input type="checkbox" data-lt="owned" data-i="'+i+'"'+(b.owned?' checked':'')+'> Owned</label> <label><input type="checkbox" data-lt="kindle" data-i="'+i+'"'+(b.kindle?' checked':'')+'> Kindle+</label> <button class="sec sm" data-ld="'+i+'">✕</button></div>').join('');
+}
+$('libAdd').onclick=()=>{
+  const title=$('libTitle').value.trim().replace(/\s+/g,' '),author=$('libAuthor').value.trim().replace(/\s+/g,' ');
+  const m=$('libMsg');
+  if(!title){m.textContent='Enter a title first.';return}
+  const nb={title,author,owned:$('libOwned').checked,kindle:$('libKindle').checked};
+  const ex=library.find(b=>libKey(b)===libKey(nb));
+  if(ex){ex.owned=ex.owned||nb.owned;ex.kindle=ex.kindle||nb.kindle;m.textContent='Already in your list — updated its checkboxes.'}
+  else{library.push(nb);m.textContent='Added “'+title+'”.'}
+  saveLib();$('libTitle').value='';$('libAuthor').value='';$('libOwned').checked=false;$('libKindle').checked=false;renderLib();$('libTitle').focus();
+};
+['libTitle','libAuthor'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter')$('libAdd').click()}));
+$('libTitle').addEventListener('change',()=>{ // pick an existing book from the list: fill author and boxes
+  const t=norm($('libTitle').value);const b=library.find(x=>norm(x.title)===t);
+  if(b){if(!$('libAuthor').value)$('libAuthor').value=b.author||'';$('libOwned').checked=!!b.owned;$('libKindle').checked=!!b.kindle}
+});
+$('libSearch').oninput=renderLib;$('libFilter').onchange=renderLib;
+$('libList').addEventListener('change',e=>{const t=e.target.dataset.lt;if(!t)return;library[+e.target.dataset.i][t]=e.target.checked;saveLib();renderLib()});
+$('libList').addEventListener('click',async e=>{const d=e.target.dataset.ld;if(d===undefined)return;
+  const b=library[+d];if(!await askYes('Remove book','Remove "'+b.title+'" from your list?','Remove'))return;library.splice(+d,1);saveLib();renderLib()});
+$('goLib').onclick=()=>showView('library');
+renderLib();
 $('themeBtn').onclick=themeDialog;
 (async()=>{try{
   const db=await claude.use('db');if(!db)return;
