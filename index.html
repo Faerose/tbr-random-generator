@@ -161,7 +161,9 @@ textarea{min-height:90px}
 <div class="card">
   <h2>Your list <span class="mute" id="libCount"></span></h2>
   <div class="row"><input type="text" id="libSearch" class="grow" placeholder="Search title or author" aria-label="Search">
-    <select id="libFilter" style="width:auto" aria-label="Filter"><option value="all">All</option><option value="owned">Owned</option><option value="kindle">Kindle+</option><option value="audio">Audiobook</option><option value="want">Want to read (not owned)</option></select></div>
+    <select id="libFilter" style="width:auto" aria-label="Filter"><option value="all">All</option><option value="owned">Owned</option><option value="kindle">Kindle+</option><option value="audio">Audiobook</option><option value="want">Want to read (not owned)</option></select>
+    <button id="libPick">🎲 Pick a random book</button></div>
+  <div id="libPicked" style="display:none;text-align:center;font-size:1.3rem;padding:18px 12px;border:2px dashed var(--line);border-radius:10px;margin:8px 0"></div>
   <div id="libList"></div>
 </div>
 </div>
@@ -698,16 +700,19 @@ function saveLib(){try{localStorage.setItem(LIB_KEY,JSON.stringify(library))}cat
   else if(!sn.metadata||!sn.metadata.fromCache){libReady=true;if(library.length)saveLib()}
 }catch(e){}})();
 const libKey=b=>norm(b.title)+'|'+norm(b.author||'');
+function libVisible(){
+  const q=norm($('libSearch').value||''),f=$('libFilter').value;
+  return library.map((b,i)=>({b,i})).filter(({b})=>{
+    if(q&&!norm(b.title+' '+(b.author||'')).includes(q))return false;
+    return f==='all'||(f==='owned'&&b.owned)||(f==='kindle'&&b.kindle)||(f==='audio'&&b.audio)||(f==='want'&&!b.owned);
+  }).sort((x,y)=>x.b.title.localeCompare(y.b.title));
+}
 function renderLib(){
   $('libBadge').textContent='('+library.length+')';$('libCount').textContent='('+library.length+')';
   const uniq=a=>[...new Set(a.filter(Boolean))];
   $('libTitles').innerHTML=uniq(library.map(b=>b.title)).map(t=>'<option value="'+esc(t)+'">').join('');
   $('libAuthors').innerHTML=uniq(library.map(b=>b.author)).map(t=>'<option value="'+esc(t)+'">').join('');
-  const q=norm($('libSearch').value||''),f=$('libFilter').value;
-  const rows=library.map((b,i)=>({b,i})).filter(({b})=>{
-    if(q&&!norm(b.title+' '+(b.author||'')).includes(q))return false;
-    return f==='all'||(f==='owned'&&b.owned)||(f==='kindle'&&b.kindle)||(f==='audio'&&b.audio)||(f==='want'&&!b.owned);
-  }).sort((x,y)=>x.b.title.localeCompare(y.b.title));
+  const rows=libVisible();
   const box=$('libList');
   if(!rows.length){box.innerHTML='<div class="mute">'+(library.length?'No books match.':'No books yet — add one above.')+'</div>';return}
   box.innerHTML=rows.map(({b,i})=>'<div class="crow" style="flex-wrap:wrap;gap:6px"><span style="flex:1 1 200px"><b>'+esc(b.title)+'</b>'+(b.author?' <span class="mute">by '+esc(b.author)+'</span>':'')+'</span>'
@@ -728,6 +733,13 @@ $('libTitle').addEventListener('change',()=>{ // pick an existing book from the 
   const t=norm($('libTitle').value);const b=library.find(x=>norm(x.title)===t);
   if(b){if(!$('libAuthor').value)$('libAuthor').value=b.author||'';$('libOwned').checked=!!b.owned;$('libKindle').checked=!!b.kindle;$('libAudio').checked=!!b.audio}
 });
+$('libPick').onclick=()=>{
+  const rows=libVisible(),box=$('libPicked');box.style.display='';
+  if(!rows.length){box.textContent=library.length?'No books match the current filter.':'Add some books first.';return}
+  const {b}=rows[Math.floor(Math.random()*rows.length)];
+  const tags=[b.owned&&'Owned',b.kindle&&'Kindle+',b.audio&&'Audiobook'].filter(Boolean).join(' · ');
+  box.innerHTML='<b>'+esc(b.title)+'</b>'+(b.author?'<br><span class="mute">by '+esc(b.author)+'</span>':'')+(tags?'<br><small class="mute">'+tags+'</small>':'');
+};
 $('libSearch').oninput=renderLib;$('libFilter').onchange=renderLib;
 $('libList').addEventListener('change',e=>{const t=e.target.dataset.lt;if(!t)return;library[+e.target.dataset.i][t]=e.target.checked;saveLib();renderLib()});
 $('libList').addEventListener('click',async e=>{const d=e.target.dataset.ld;if(d===undefined)return;
