@@ -177,7 +177,7 @@ textarea{min-height:90px}
   <h2>Add tags</h2>
   <div class="mute">Apply tags to a book from 🏷️ Tags in your list on the My Books page. Add your own tags here, or upload a .txt file of comma-separated tags that starts with the list name and a colon, e.g. <code>genre: cozy, sports romance</code> or <code>trope: love triangle, amnesia</code>. Duplicates are skipped.</div>
   <div class="row"><b>Genre</b><input type="text" id="tagIn_genre" class="grow" placeholder="New genre tag(s), comma separated" aria-label="New genre tag"><button class="sec sm" id="tagAdd_genre">Add</button></div>
-  <div class="row"><b>Trope</b><input type="text" id="tagIn_trope" class="grow" placeholder="New trope tag(s), comma separated" aria-label="New trope tag"><button class="sec sm" id="tagAdd_trope">Add</button></div>
+  <hr style="border:0;border-top:1px solid var(--line);margin:10px 0"><div class="row"><b>Trope</b><input type="text" id="tagIn_trope" class="grow" placeholder="New trope tag(s), comma separated" aria-label="New trope tag"><button class="sec sm" id="tagAdd_trope">Add</button></div>
   <div class="row"><button class="sec sm" id="tagUp">📄 Upload a tag list (.txt)</button><input type="file" id="tagFile" accept=".txt,text/plain" style="display:none"></div>
   <div id="tagMsg" class="mute"></div>
 </div>
@@ -772,7 +772,7 @@ function renderLib(){
 function renderTagMgr(){
   const n=Object.keys(tagLists).reduce((a,l)=>a+tagLists[l].length,0);
   $('tagBadge').textContent='('+n+')';
-  $('tagMgr').innerHTML=Object.keys(tagLists).map(l=>'<div style="margin:10px 0"><b>'+esc(l)+'</b> <span class="mute">('+tagLists[l].length+')</span>'
+  $('tagMgr').innerHTML=Object.keys(tagLists).map((l,n)=>'<div style="margin:10px 0;'+(n?'border-top:1px solid var(--line);padding-top:14px;margin-top:18px':'')+'"><b>'+esc(l)+'</b> <span class="mute">('+tagLists[l].length+')</span>'
     +(tagLists[l].length?tagLists[l].map((t,k)=>'<div class="crow"><span>'+esc(t)+'</span><span><button class="sec sm" data-te="'+esc(l)+'" data-k="'+k+'">Edit</button> <button class="sec sm" data-td="'+esc(l)+'" data-k="'+k+'">✕</button></span></div>').join(''):'<div class="mute">None yet.</div>')+'</div>').join('');
 }
 $('tagMgr').addEventListener('click',async e=>{
