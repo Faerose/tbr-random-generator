@@ -150,7 +150,7 @@ textarea{min-height:90px}
 </div>
 </div>
 <div id="view-library" style="display:none">
-<div class="row"><button class="sec back">← Back</button><h1 style="margin:0">📖 My Books</h1></div>
+<div class="row"><button class="sec back">← Back</button><h1 style="margin:0">📖 My Books</h1><button class="sec" id="goTags">🏷️ Tags &amp; Genres <span class="mute" id="tagBadge"></span></button></div>
 <div class="card">
   <h2>Add a book</h2>
   <div class="row"><input type="text" id="libTitle" class="grow" placeholder="Title" aria-label="Title" list="libTitles"><input type="text" id="libAuthor" class="grow" placeholder="Author" aria-label="Author" list="libAuthors"></div>
@@ -162,14 +162,6 @@ textarea{min-height:90px}
   <div id="libMsg" class="mute" style="margin-top:6px"></div>
 </div>
 <div class="card">
-  <h2>Tag lists</h2>
-  <div class="mute">Open a book's 🏷️ Tags in your list below and click tags to apply them. Add your own tags here, or upload a .txt file of comma-separated tags that starts with the list name and a colon, e.g. <code>genre: cozy, sports romance</code> or <code>trope: love triangle, amnesia</code>. Duplicates are skipped.</div>
-  <div class="row"><b>Genre</b><input type="text" id="tagIn_genre" class="grow" placeholder="New genre tag(s), comma separated" aria-label="New genre tag"><button class="sec sm" id="tagAdd_genre">Add</button></div>
-  <div class="row"><b>Trope</b><input type="text" id="tagIn_trope" class="grow" placeholder="New trope tag(s), comma separated" aria-label="New trope tag"><button class="sec sm" id="tagAdd_trope">Add</button></div>
-  <div class="row"><button class="sec sm" id="tagUp">📄 Upload a tag list (.txt)</button><input type="file" id="tagFile" accept=".txt,text/plain" style="display:none"></div>
-  <div id="tagMsg" class="mute"></div>
-</div>
-<div class="card">
   <h2>Your list <span class="mute" id="libCount"></span></h2>
   <div class="row"><input type="text" id="libSearch" class="grow" placeholder="Search title or author" aria-label="Search">
     <select id="libTagFilter" style="width:auto" aria-label="Filter by tag"></select>
@@ -177,6 +169,22 @@ textarea{min-height:90px}
     <button id="libPick">🎲 Pick a random book</button></div>
   <div id="libPicked" style="display:none;text-align:center;font-size:1.3rem;padding:18px 12px;border:2px dashed var(--line);border-radius:10px;margin:8px 0"></div>
   <div id="libList"></div>
+</div>
+</div>
+<div id="view-tags" style="display:none">
+<div class="row"><button class="sec" id="tagsBack">← My Books</button><h1 style="margin:0">🏷️ Tags &amp; Genres</h1></div>
+<div class="card">
+  <h2>Add tags</h2>
+  <div class="mute">Apply tags to a book from 🏷️ Tags in your list on the My Books page. Add your own tags here, or upload a .txt file of comma-separated tags that starts with the list name and a colon, e.g. <code>genre: cozy, sports romance</code> or <code>trope: love triangle, amnesia</code>. Duplicates are skipped.</div>
+  <div class="row"><b>Genre</b><input type="text" id="tagIn_genre" class="grow" placeholder="New genre tag(s), comma separated" aria-label="New genre tag"><button class="sec sm" id="tagAdd_genre">Add</button></div>
+  <div class="row"><b>Trope</b><input type="text" id="tagIn_trope" class="grow" placeholder="New trope tag(s), comma separated" aria-label="New trope tag"><button class="sec sm" id="tagAdd_trope">Add</button></div>
+  <div class="row"><button class="sec sm" id="tagUp">📄 Upload a tag list (.txt)</button><input type="file" id="tagFile" accept=".txt,text/plain" style="display:none"></div>
+  <div id="tagMsg" class="mute"></div>
+</div>
+<div class="card">
+  <h2>Current tags &amp; genres</h2>
+  <div class="mute">Rename a tag with Edit (it updates your books too). Deleting a tag removes it from every book.</div>
+  <div id="tagMgr"></div>
 </div>
 </div>
 <div id="view-cats" style="display:none">
@@ -685,7 +693,7 @@ async function themeDialog(){
 }
 
 // ---- pages ----
-const VIEWS={main:'view-main',history:'view-history',categories:'view-cats',checklist:'view-checklist',library:'view-library'};
+const VIEWS={main:'view-main',history:'view-history',categories:'view-cats',checklist:'view-checklist',library:'view-library',tags:'view-tags'};
 function showView(v,push){
   if(!VIEWS[v])v='main';
   Object.keys(VIEWS).forEach(k=>$(VIEWS[k]).style.display=k===v?'':'none');
@@ -746,6 +754,7 @@ function libVisible(){
   }).sort((x,y)=>x.b.title.localeCompare(y.b.title));
 }
 function renderLib(){
+  renderTagMgr();
   $('libBadge').textContent='('+library.length+')';$('libCount').textContent='('+library.length+')';
   const uniq=a=>[...new Set(a.filter(Boolean))];
   $('libTitles').innerHTML=uniq(library.map(b=>b.title)).map(t=>'<option value="'+esc(t)+'">').join('');
@@ -760,6 +769,29 @@ function renderLib(){
     +'<label><input type="checkbox" data-lt="owned" data-i="'+i+'"'+(b.owned?' checked':'')+'> Owned</label> <label><input type="checkbox" data-lt="kindle" data-i="'+i+'"'+(b.kindle?' checked':'')+'> Kindle+</label> <label><input type="checkbox" data-lt="audio" data-i="'+i+'"'+(b.audio?' checked':'')+'> Audiobook</label> <button class="sec sm" data-lg="'+i+'">🏷️ Tags</button> <button class="sec sm" data-ld="'+i+'">✕</button>'
     +bookTagHtml(b,i)+'</div>').join('');
 }
+function renderTagMgr(){
+  const n=Object.keys(tagLists).reduce((a,l)=>a+tagLists[l].length,0);
+  $('tagBadge').textContent='('+n+')';
+  $('tagMgr').innerHTML=Object.keys(tagLists).map(l=>'<div style="margin:10px 0"><b>'+esc(l)+'</b> <span class="mute">('+tagLists[l].length+')</span>'
+    +(tagLists[l].length?tagLists[l].map((t,k)=>'<div class="crow"><span>'+esc(t)+'</span><span><button class="sec sm" data-te="'+esc(l)+'" data-k="'+k+'">Edit</button> <button class="sec sm" data-td="'+esc(l)+'" data-k="'+k+'">✕</button></span></div>').join(''):'<div class="mute">None yet.</div>')+'</div>').join('');
+}
+$('tagMgr').addEventListener('click',async e=>{
+  const te=e.target.dataset.te,td=e.target.dataset.td,l=te||td;if(!l)return;
+  const k=+e.target.dataset.k,old=tagLists[l][k];
+  if(td){
+    if(!await askYes('Delete tag','Delete "'+old+'" from '+l+'? It will also be removed from any books using it.','Delete'))return;
+    tagLists[l].splice(k,1);
+    library.forEach(b=>{if(b.tags&&b.tags[l])b.tags[l]=b.tags[l].filter(x=>norm(x)!==norm(old))});
+  }else{
+    const v=await askText('Edit '+l+' tag',old);if(v===null)return;
+    const nv=v.trim().replace(/\s+/g,' ');if(!nv||nv===old)return;
+    const dup=tagLists[l].findIndex((x,i)=>i!==k&&norm(x)===norm(nv));
+    if(dup>=0){tagLists[l].splice(k,1)}else tagLists[l][k]=nv;
+    const target=dup>=0?tagLists[l][dup>k?dup-1:dup]:nv;
+    library.forEach(b=>{if(b.tags&&b.tags[l]){const a=b.tags[l].map(x=>norm(x)===norm(old)?target:x);b.tags[l]=a.filter((x,i)=>a.findIndex(y=>norm(y)===norm(x))===i)}});
+  }
+  saveTags();saveLib();renderLib();
+});
 function bookTagHtml(b,i){
   const sel=Object.keys(tagLists).flatMap(l=>(b.tags&&b.tags[l]||[]).map(t=>t));
   let h=sel.length?'<div class="mute" style="flex:1 1 100%">'+sel.map(esc).join(' · ')+'</div>':'';
@@ -838,6 +870,8 @@ $('libFile').onchange=async()=>{
   saveLib();renderLib();$('libFile').value='';
   $('libMsg').textContent=items.length?'Imported '+added+' new book'+(added===1?'':'s')+(updated?', updated '+updated+' existing':'')+(items.length-added-updated?', skipped '+(items.length-added-updated)+' duplicate'+(items.length-added-updated===1?'':'s'):'')+'.':'No books found in that file.';
 };
+$('goTags').onclick=()=>showView('tags');
+$('tagsBack').onclick=()=>showView('library');
 $('goLib').onclick=()=>showView('library');
 renderLib();
 $('themeBtn').onclick=themeDialog;
