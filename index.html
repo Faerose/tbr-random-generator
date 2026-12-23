@@ -244,6 +244,14 @@ function movePrompt(from,i,to){
   if(typeof stats!=='undefined'&&stats[a]){const o=stats[a];delete stats[a];const t=stats[b]=stats[b]||{pulled:0,vetoed:0};t.pulled+=o.pulled;t.vetoed+=o.vetoed;try{saveStats()}catch(e){}}
   used={};save();render();
 }
+let dsT=null,dsY=0;
+const dsMove=e=>{dsY=e.clientY};
+function startDragScroll(){stopDragScroll();document.addEventListener('dragover',dsMove);
+  dsT=setInterval(()=>{const box=$('cats');if(!box)return;const r=box.getBoundingClientRect(),z=70,max=5;
+    let v=0;if(dsY>=r.top-20&&dsY<r.top+z)v=-max*Math.min(1,(r.top+z-dsY)/z);else if(dsY<=r.bottom+20&&dsY>r.bottom-z)v=max*Math.min(1,(dsY-(r.bottom-z))/z);
+    if(v)box.scrollTop+=v;
+    else{const h=window.innerHeight;if(dsY<50&&dsY>0)window.scrollBy(0,-3);else if(dsY>h-50)window.scrollBy(0,3)}},16)}
+function stopDragScroll(){document.removeEventListener('dragover',dsMove);if(dsT){clearInterval(dsT);dsT=null}}
 function addPrompts(cat,lines){
   cat=cat.trim().replace(/\s+/g,' ');if(!cat)return 0;
   const existing=Object.keys(data).find(k=>norm(k)===norm(cat));
@@ -271,15 +279,15 @@ function render(){try{updBadges()}catch(e){}
     const pl=document.createElement('div');pl.className='plist';d.appendChild(pl);
     data[n].forEach((p,i)=>{
       const r=document.createElement('div');r.className='p';r.draggable=true;
-      r.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',JSON.stringify({from:n,i}));e.dataTransfer.effectAllowed='move';r.classList.add('dragging')});
-      r.addEventListener('dragend',()=>r.classList.remove('dragging'));
+      r.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',JSON.stringify({from:n,i}));e.dataTransfer.effectAllowed='move';r.classList.add('dragging');startDragScroll();setTimeout(()=>{pl.querySelectorAll('.p').forEach(x=>{if(x!==r)x.style.display='none'})},30)});
+      r.addEventListener('dragend',()=>{r.classList.remove('dragging');stopDragScroll();pl.querySelectorAll('.p').forEach(x=>x.style.display='');if(d.isConnected)d.open=false});
       r.innerHTML=`<span>${esc(p)} <small class="mute">${statText({c:n,p})}</small></span><button class="sec sm" data-a="edit" data-i="${i}">Edit</button><button class="sec sm" data-a="rm" data-i="${i}">✕</button>`;
       pl.appendChild(r);
     });
     d.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='move';d.classList.add('dragover')});
     d.addEventListener('dragleave',e=>{if(!d.contains(e.relatedTarget))d.classList.remove('dragover')});
     d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('dragover');
-      try{const o=JSON.parse(e.dataTransfer.getData('text/plain'));movePrompt(o.from,o.i,n)}catch(err){}});
+      stopDragScroll();try{const o=JSON.parse(e.dataTransfer.getData('text/plain'));document.querySelectorAll('#cats details[open]').forEach(x=>{x.open=false});movePrompt(o.from,o.i,n)}catch(err){}});
     d.addEventListener('click',async e=>{
       const b=e.target.closest('button');if(!b)return;
       e.preventDefault();
