@@ -38,7 +38,7 @@ textarea{min-height:90px}
 .cat .plist{max-height:40vh;overflow-y:auto;padding-right:16px}
 .cat summary::before{content:'▸';display:inline-block;width:1em;transition:transform .15s}
 .cat[open] summary::before{transform:rotate(90deg)}
-.cat summary{list-style:none}.cat summary::-webkit-details-marker{display:none}
+.cat.sub{margin-left:22px}.cat.dragover{outline:2px dashed var(--accent,#c0507a);outline-offset:-2px;background:rgba(192,80,122,.08)}.cat .p[draggable=true]{cursor:grab}.cat .p.dragging{opacity:.4}.cat summary{list-style:none}.cat summary::-webkit-details-marker{display:none}
 .p{display:flex;gap:6px;align-items:center;padding:4px 0}
 .p span{flex:1;word-break:break-word}
 .mute{color:var(--mute);font-size:.9rem}
@@ -108,6 +108,7 @@ textarea{min-height:90px}
   <div class="row">
     <input type="text" spellcheck="true" id="newCat" class="grow" placeholder="Category name (new or existing)" list="catList">
     <datalist id="catList"></datalist>
+    <input type="text" spellcheck="true" id="newSub" class="grow" placeholder="Subgenre (optional — leave empty to use the main genre)">
   </div>
   <div class="mute">Add many at once: type or paste your prompts, <b>one per line</b> (press Enter for each new prompt).</div>
   <textarea spellcheck="true" id="newPrompts" style="min-height:160px" placeholder="A book with a blue cover&#10;A book set in winter&#10;A book recommended by a friend"></textarea>
@@ -121,6 +122,7 @@ textarea{min-height:90px}
     <label><input type="radio" name="fmode" value="name" checked> Use file name as category</label>
     <label><input type="radio" name="fmode" value="cat"> Add to the category typed above</label>
   </div>
+  <div class="mute">If a file name matches an existing subgenre, you'll be asked whether to add to that subgenre or make a new category. The subgenre box above also applies to uploads.</div>
   <div class="mute">Files: one prompt per line. A line like <code>Category: prompt</code> is not special — use one file per category.</div>
   <div id="msg" class="mute" style="margin-top:6px"></div>
 </div>
@@ -229,6 +231,19 @@ function msg(t){$('msg').textContent=t}
 const norm=t=>t.trim().replace(/\s+/g,' ').toLowerCase();
 let lastSkipped=0;
 let lastPicks=[],lastCats=[];
+const SEP=' \u203a ';
+const mkKey=(g,s)=>{g=(g||'').trim().replace(/\s+/g,' ');s=(s||'').trim().replace(/\s+/g,' ');return s?g+SEP+s:g};
+const splitKey=k=>{const i=k.indexOf(SEP);return i<0?{g:k,s:''}:{g:k.slice(0,i),s:k.slice(i+SEP.length)}};
+function movePrompt(from,i,to){
+  if(from===to||!data[from]||!data[from][i]||!data[to]&&!to)return;
+  const p=data[from][i];data[to]=data[to]||[];
+  data[from].splice(i,1);if(!data[from].length)delete data[from];
+  if(data[to].some(x=>norm(x)===norm(p))){msg('"'+p+'" is already in "'+to+'" — removed from "'+from+'".')}
+  else{data[to].push(p);msg('Moved "'+p+'" to "'+to+'".')}
+  const a=from+'\u0000'+p,b=to+'\u0000'+p;
+  if(typeof stats!=='undefined'&&stats[a]){const o=stats[a];delete stats[a];const t=stats[b]=stats[b]||{pulled:0,vetoed:0};t.pulled+=o.pulled;t.vetoed+=o.vetoed;try{saveStats()}catch(e){}}
+  used={};save();render();
+}
 function addPrompts(cat,lines){
   cat=cat.trim().replace(/\s+/g,' ');if(!cat)return 0;
   const existing=Object.keys(data).find(k=>norm(k)===norm(cat));
@@ -242,23 +257,29 @@ function addPrompts(cat,lines){
   return n;
 }
 function render(){try{updBadges()}catch(e){}
-  const names=Object.keys(data);
+  const names=Object.keys(data).sort((a,b)=>{const x=splitKey(a),y=splitKey(b);return x.g.localeCompare(y.g)||(x.s?1:0)-(y.s?1:0)||x.s.localeCompare(y.s)});
   const checked=new Set([...document.querySelectorAll('#genCats input:checked')].map(i=>i.value));
   $('genCats').innerHTML=names.map(n=>`<label class="mute" style="border:1px solid var(--line);border-radius:16px;padding:2px 10px"><input type="checkbox" value="${esc(n)}"${checked.has(n)?' checked':''}> ${esc(n)} <span style="opacity:.8">(${data[n].length})</span></label>`).join('')||'<span class="mute">No categories yet.</span>';
-  $('catList').innerHTML=names.map(n=>`<option value="${esc(n)}">`).join('');
+  $('catList').innerHTML=[...new Set(names.map(n=>splitKey(n).g))].map(n=>`<option value="${esc(n)}">`).join('');
   const box=$('cats');const openCat=box.querySelector('details[open]')?.dataset.cat;box.innerHTML='';
   if(!names.length){box.innerHTML='<div class="mute">No categories yet.</div>';return}
   names.forEach(n=>{
-    const d=document.createElement('details');d.className='cat';d.dataset.cat=n;if(n===openCat)d.open=true;
+    const d=document.createElement('details');d.className='cat'+(splitKey(n).s?' sub':'');d.dataset.cat=n;if(n===openCat)d.open=true;
     d.addEventListener('toggle',()=>{if(d.open)box.querySelectorAll('details[open]').forEach(o=>{if(o!==d)o.open=false})});
     d.innerHTML=`<summary><span class="name">${esc(n)} <span class="mute">(${data[n].length})</span></span>
       <button class="sec sm" data-a="ren">Rename</button><button class="sec sm" data-a="del">Delete</button></summary>`;
     const pl=document.createElement('div');pl.className='plist';d.appendChild(pl);
     data[n].forEach((p,i)=>{
-      const r=document.createElement('div');r.className='p';
+      const r=document.createElement('div');r.className='p';r.draggable=true;
+      r.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',JSON.stringify({from:n,i}));e.dataTransfer.effectAllowed='move';r.classList.add('dragging')});
+      r.addEventListener('dragend',()=>r.classList.remove('dragging'));
       r.innerHTML=`<span>${esc(p)} <small class="mute">${statText({c:n,p})}</small></span><button class="sec sm" data-a="edit" data-i="${i}">Edit</button><button class="sec sm" data-a="rm" data-i="${i}">✕</button>`;
       pl.appendChild(r);
     });
+    d.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='move';d.classList.add('dragover')});
+    d.addEventListener('dragleave',e=>{if(!d.contains(e.relatedTarget))d.classList.remove('dragover')});
+    d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('dragover');
+      try{const o=JSON.parse(e.dataTransfer.getData('text/plain'));movePrompt(o.from,o.i,n)}catch(err){}});
     d.addEventListener('click',async e=>{
       const b=e.target.closest('button');if(!b)return;
       e.preventDefault();
@@ -329,7 +350,7 @@ $('newPrompts').addEventListener('input',updCount);$('stripBullets').addEventLis
 $('addBtn').onclick=async()=>{
   let c=$('newCat').value.trim();
   if(!c){msg('Enter a category name.');return}
-  c=await resolveCat(c);
+  c=await resolveCat(c);c=mkKey(c,$('newSub').value);
   const n=addPrompts(c,promptLines());
   msg(n+(n===1?' prompt':' prompts')+' added to "'+c+'"'+(lastSkipped?', '+lastSkipped+(lastSkipped===1?' duplicate':' duplicates')+' skipped':'')+'.');
   $('newPrompts').value='';updCount();used={};save();render();
@@ -341,7 +362,13 @@ $('file').onchange=async e=>{
   for(const f of e.target.files){
     let cat=mode==='cat'?typed:f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();
     if(!cat){msg('Type a category name above first, or choose "file name as category".');e.target.value='';return}
-    cat=await resolveCat(cat);
+    const sub=$('newSub').value.trim();
+    if(!sub){
+      const hit=Object.keys(data).find(k=>splitKey(k).s&&norm(splitKey(k).s)===norm(cat));
+      if(hit){const r=await modal('"'+esc(cat)+'" is a subgenre','The file name "'+esc(cat)+'" matches the subgenre "'+esc(hit)+'". Where should these prompts go?',[{label:'New category "'+cat+'"',sec:1},{label:'Add to "'+hit+'"'}]);
+        if(r.i===1)cat=hit;else cat=await resolveCat(cat)}
+      else cat=await resolveCat(cat);
+    }else cat=mkKey(await resolveCat(cat),sub);
     const n=addPrompts(cat,(await f.text()).split(/\r?\n/));
     out.push(n+' new into "'+(Object.keys(data).find(k=>norm(k)===norm(cat))||cat)+'"'+(lastSkipped?' ('+lastSkipped+' duplicates skipped)':''));
   }
