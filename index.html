@@ -196,6 +196,9 @@ textarea{min-height:90px}
   <div id="cats"></div>
   <div class="row"><button class="sec sm" id="mergeBtn">Merge categories…</button><button class="sec sm" id="exportBtn">Show export text</button><button class="sec sm" id="clearAll">Delete everything</button></div>
   <textarea spellcheck="false" id="exportBox" style="display:none" readonly></textarea>
+  <h2 style="margin-top:14px">Sync between computers</h2>
+  <div class="row"><button class="sec sm" id="syncExport">⬆️ Export sync file</button><button class="sec sm" id="syncImport">⬇️ Import sync file</button><input type="file" id="syncFile" accept=".json,application/json" style="display:none"></div>
+  <div class="mute" id="syncMsg">Export on one computer, copy the file across (USB, cloud drive, email), then import it on the other. Importing replaces that computer's prompts, history, books, tags, checklist, stats and appearance.</div>
   <div class="mute" id="status">Connecting to saved data…</div><div class="mute">Your prompts are saved automatically to your artifact and reload each visit. Export is an extra backup.</div>
 </div>
 </div>
@@ -1004,6 +1007,25 @@ render();
   if(st==='available'){b.textContent='Install as desktop app';b.onclick=()=>d.install.request();$('installRow').style.display='block'}
   else if(st==='installed'&&d.install.open){b.textContent='Open desktop app';b.onclick=()=>d.install.open();$('installRow').style.display='block'}
 }catch(e){}})();
+
+// ---- Sync between computers (export/import a single JSON file) ----
+const SYNC_KEYS=[KEY,SKEY,CL_KEY,THEME_KEY,LIB_KEY,TAGS_KEY,HKEY];
+$('syncExport').onclick=async()=>{
+  const keys={};SYNC_KEYS.forEach(k=>{const v=localStorage.getItem(k);if(v!=null)keys[k]=v});
+  const blob=new Blob([JSON.stringify({tbrSync:1,exported:new Date().toISOString(),keys})],{type:'application/json'});
+  const r=await saveFile('tbr-sync-'+new Date().toISOString().slice(0,10)+'.json',blob);
+  $('syncMsg').textContent=r+'. Import this file on your other computer.';
+};
+$('syncImport').onclick=()=>$('syncFile').click();
+$('syncFile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  let o;try{o=JSON.parse(await f.text());if(!o||o.tbrSync!==1||typeof o.keys!=='object')throw 0}catch(x){$('syncMsg').textContent='That isn\u2019t a TBR sync file.';return}
+  const ks=Object.keys(o.keys).filter(k=>SYNC_KEYS.includes(k));
+  if(!ks.length){$('syncMsg').textContent='The sync file has no data.';return}
+  if(!await askYes('Import sync file?','This replaces the data on this computer with the file\u2019s data (exported '+(o.exported||'unknown date').slice(0,10)+'). Export first if you want a backup.','Import'))return;
+  try{ks.forEach(k=>{if(typeof o.keys[k]==='string')localStorage.setItem(k,o.keys[k])})}catch(x){$('syncMsg').textContent='Could not save the imported data.';return}
+  location.reload();
+};
 </script>
 </body>
 </html>
