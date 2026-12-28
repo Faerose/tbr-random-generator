@@ -74,7 +74,7 @@ textarea{min-height:90px}
 <body>
 <main>
 <div id="view-main">
-<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1>📚 TBR Random Generator</h1><button class="sec sm" id="themeBtn">🎨 Appearance</button></div>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1>📚 TBR Random Generator</h1><div class="row" style="margin:0;flex-wrap:nowrap"><div id="dataMenu" style="position:relative"><button class="sec sm" id="dataBtn" aria-haspopup="true" aria-expanded="false">💾 Data ▾</button><div id="dataPanel" role="menu" style="display:none;position:absolute;right:0;top:calc(100% + 4px);z-index:5;min-width:230px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;box-shadow:0 4px 14px rgba(0,0,0,.25)"><button class="sec sm" id="bkExport" role="menuitem" style="display:block;width:100%;text-align:left;margin:0 0 6px">💾 Back up data…</button><button class="sec sm" id="bkImport" role="menuitem" style="display:block;width:100%;text-align:left;margin:0">📂 Import backup…</button><input type="file" id="bkFile" accept=".json,application/json" style="display:none"><div class="mute" id="bkMsg" style="margin-top:8px">Back up saves everything (prompts, history, books, tags, checklist, stats, appearance) to a file you choose. Import replaces all current data.</div></div></div><button class="sec sm" id="themeBtn">🎨 Appearance</button></div></div>
 <div id="installRow" style="display:none"><button class="sec sm" id="installBtn"></button></div>
 <div class="row" style="margin-top:0"><button class="sec" id="goCats">🏷️ Categories <span class="mute" id="catCountBadge"></span></button><button class="sec" id="goHist">📜 History <span class="mute" id="histBadge"></span></button><button class="sec" id="goLib">📖 My Books <span class="mute" id="libBadge"></span></button></div>
 
@@ -196,9 +196,6 @@ textarea{min-height:90px}
   <div id="cats"></div>
   <div class="row"><button class="sec sm" id="mergeBtn">Merge categories…</button><button class="sec sm" id="exportBtn">Show export text</button><button class="sec sm" id="clearAll">Delete everything</button></div>
   <textarea spellcheck="false" id="exportBox" style="display:none" readonly></textarea>
-  <h2 style="margin-top:14px">Backup &amp; import</h2>
-  <div class="row"><button class="sec sm" id="bkExport">💾 Back up data…</button><button class="sec sm" id="bkImport">📂 Import backup…</button><input type="file" id="bkFile" accept=".json,application/json" style="display:none"></div>
-  <div class="mute" id="bkMsg">Back up saves all your prompts, pull history, books, tags, checklist, stats and appearance to one file, in a location you choose. Importing a backup replaces the data currently in the app.</div>
   <div class="mute" id="status">Connecting to saved data…</div><div class="mute">Your prompts are saved automatically to your artifact and reload each visit. Export is an extra backup.</div>
 </div>
 </div>
@@ -1040,6 +1037,13 @@ $('bkImport').onclick=async()=>{
   $('bkFile').click();
 };
 $('bkFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)bkRestore(f)};
+
+// ---- Data menu open/close ----
+(function(){const b=$('dataBtn'),p=$('dataPanel');
+const set=o=>{p.style.display=o?'block':'none';b.setAttribute('aria-expanded',o)};
+b.onclick=e=>{e.stopPropagation();set(p.style.display==='none')};
+document.addEventListener('click',e=>{if(!$('dataMenu').contains(e.target))set(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')set(false)});})();
 </script>
 </body>
 </html>
