@@ -199,6 +199,11 @@ textarea{min-height:90px}
   <h2 style="margin-top:14px">Sync between computers</h2>
   <div class="row"><button class="sec sm" id="syncExport">⬆️ Export sync file</button><button class="sec sm" id="syncImport">⬇️ Import sync file</button><input type="file" id="syncFile" accept=".json,application/json" style="display:none"></div>
   <div class="mute" id="syncMsg">Export on one computer, copy the file across (USB, cloud drive, email), then import it on the other. Importing replaces that computer's prompts, history, books, tags, checklist, stats and appearance.</div>
+  <h3 style="margin:14px 0 4px">Automatic cloud sync (Firebase)</h3>
+  <div id="cloudSetup"><textarea spellcheck="false" id="cloudCfg" style="min-height:90px" placeholder="Paste your Firebase web config here, e.g. {apiKey:&quot;…&quot;, authDomain:&quot;…&quot;, projectId:&quot;…&quot;, appId:&quot;…&quot;}"></textarea>
+  <div class="row"><input type="text" id="cloudEmail" class="grow" placeholder="Sync email" autocomplete="username"><input type="password" id="cloudPass" class="grow" placeholder="Sync password (6+ chars)" autocomplete="current-password"></div>
+  <div class="row"><button class="sec sm" id="cloudIn">Sign in</button><button class="sec sm" id="cloudNew">Create account</button><button class="sec sm" id="cloudOut">Sign out / disconnect</button></div></div>
+  <div class="mute" id="cloudMsg">Not connected. Use the same email and password on every computer.</div>
   <div class="mute" id="status">Connecting to saved data…</div><div class="mute">Your prompts are saved automatically to your artifact and reload each visit. Export is an extra backup.</div>
 </div>
 </div>
@@ -1026,6 +1031,57 @@ $('syncFile').onchange=async e=>{
   try{ks.forEach(k=>{if(typeof o.keys[k]==='string')localStorage.setItem(k,o.keys[k])})}catch(x){$('syncMsg').textContent='Could not save the imported data.';return}
   location.reload();
 };
+
+// ---- Automatic cloud sync via Firebase (config + account entered in the app) ----
+(function(){
+const CFG_K='tbr-cloud-cfg',LAST_K='tbr-cloud-last',V='10.12.2';
+let fb=null,uid=null,lastSnap=null,ref=null;
+const cm=t=>{$('cloudMsg').textContent=t};
+const snapNow=()=>{const k={};SYNC_KEYS.forEach(x=>{const v=localStorage.getItem(x);if(v!=null)k[x]=v});return JSON.stringify(k)};
+const loadJs=u=>new Promise((r,j)=>{const e=document.createElement('script');e.src=u;e.onload=r;e.onerror=()=>j(new Error('Could not load '+u));document.head.appendChild(e)});
+function parseCfg(t){try{return JSON.parse(t)}catch(e){}try{return (new Function('return ('+t.replace(/^[^{]*/,'').replace(/[^}]*$/,'')+')'))()}catch(e){return null}}
+async function init(){
+  const cfg=parseCfg(localStorage.getItem(CFG_K)||'');if(!cfg||!cfg.apiKey||!cfg.projectId)return false;
+  if(!fb){for(const f of ['app','auth','firestore'])await loadJs('https://www.gstatic.com/firebasejs/'+V+'/firebase-'+f+'-compat.js');
+    fb=firebase.initializeApp(cfg);}
+  return true;
+}
+async function start(){
+  try{if(!await init()){cm('Not connected. Paste your Firebase config, then sign in.');return}}catch(e){cm('Could not load Firebase: '+e.message);return}
+  firebase.auth().onAuthStateChanged(u=>{if(u){uid=u.uid;connect()}else{uid=null;cm('Signed out. Sign in to sync.')}});
+}
+function connect(){
+  ref=firebase.firestore().collection('users').doc(uid);
+  let first=true;
+  ref.onSnapshot(async d=>{
+    if(d.metadata.hasPendingWrites)return;
+    const r=d.exists?d.data():null,last=+localStorage.getItem(LAST_K)||0;
+    if(!r){await push();first=false;return}
+    if(r.updatedAt>last){
+      if(r.json===snapNow()){localStorage.setItem(LAST_K,r.updatedAt);lastSnap=r.json}
+      else if(!last&&first&&Object.keys(data).length&&!await askYes('Cloud data found','The cloud already has saved data. Replace this computer\u2019s data with it? (Cancel keeps this computer\u2019s data and uploads it instead.)','Use cloud data')){await push()}
+      else{const k=JSON.parse(r.json);SYNC_KEYS.forEach(x=>{if(typeof k[x]==='string')localStorage.setItem(x,k[x]);else localStorage.removeItem(x)});localStorage.setItem(LAST_K,r.updatedAt);location.reload();return}
+    }
+    first=false;lastSnap=snapNow();cm('Synced \u2713 '+new Date(r.updatedAt).toLocaleTimeString());
+  },e=>cm('Sync error: '+e.message));
+  setInterval(()=>{if(uid&&lastSnap!==null&&snapNow()!==lastSnap)push()},4000);
+}
+async function push(){
+  const j=snapNow(),t=Date.now();
+  try{await ref.set({json:j,updatedAt:t});localStorage.setItem(LAST_K,t);lastSnap=j;cm('Synced \u2713 '+new Date(t).toLocaleTimeString())}catch(e){cm('Could not upload: '+e.message)}
+}
+async function auth(create){
+  const t=$('cloudCfg').value.trim();if(t){if(!parseCfg(t)){cm('That config doesn\u2019t look right.');return}localStorage.setItem(CFG_K,t)}
+  try{if(!await init()){cm('Paste your Firebase config first.');return}
+    const e=$('cloudEmail').value.trim(),p=$('cloudPass').value;
+    const a=firebase.auth();if(create)await a.createUserWithEmailAndPassword(e,p);else await a.signInWithEmailAndPassword(e,p);
+    $('cloudPass').value='';start();
+  }catch(x){cm(x.message)}
+}
+$('cloudIn').onclick=()=>auth(false);$('cloudNew').onclick=()=>auth(true);
+$('cloudOut').onclick=async()=>{try{if(fb)await firebase.auth().signOut()}catch(e){}localStorage.removeItem(CFG_K);localStorage.removeItem(LAST_K);cm('Disconnected on this computer. Your data stays here.')};
+if(localStorage.getItem(CFG_K)){$('cloudCfg').value=localStorage.getItem(CFG_K);start()}
+})();
 </script>
 </body>
 </html>
