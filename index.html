@@ -196,6 +196,9 @@ textarea{min-height:90px}
   <div id="cats"></div>
   <div class="row"><button class="sec sm" id="mergeBtn">Merge categories…</button><button class="sec sm" id="exportBtn">Show export text</button><button class="sec sm" id="clearAll">Delete everything</button></div>
   <textarea spellcheck="false" id="exportBox" style="display:none" readonly></textarea>
+  <h2 style="margin-top:14px">Backup &amp; import</h2>
+  <div class="row"><button class="sec sm" id="bkExport">💾 Back up data…</button><button class="sec sm" id="bkImport">📂 Import backup…</button><input type="file" id="bkFile" accept=".json,application/json" style="display:none"></div>
+  <div class="mute" id="bkMsg">Back up saves all your prompts, pull history, books, tags, checklist, stats and appearance to one file, in a location you choose. Importing a backup replaces the data currently in the app.</div>
   <div class="mute" id="status">Connecting to saved data…</div><div class="mute">Your prompts are saved automatically to your artifact and reload each visit. Export is an extra backup.</div>
 </div>
 </div>
@@ -1004,6 +1007,39 @@ render();
   if(st==='available'){b.textContent='Install as desktop app';b.onclick=()=>d.install.request();$('installRow').style.display='block'}
   else if(st==='installed'&&d.install.open){b.textContent='Open desktop app';b.onclick=()=>d.install.open();$('installRow').style.display='block'}
 }catch(e){}})();
+
+// ---- Backup & import (single JSON file, location chosen by the user) ----
+const BK_KEYS=[KEY,SKEY,CL_KEY,THEME_KEY,LIB_KEY,TAGS_KEY,HKEY];
+const bkMsg=t=>{$('bkMsg').textContent=t};
+$('bkExport').onclick=async()=>{
+  const keys={};BK_KEYS.forEach(k=>{const v=localStorage.getItem(k);if(v!=null)keys[k]=v});
+  const blob=new Blob([JSON.stringify({tbrBackup:1,exported:new Date().toISOString(),keys})],{type:'application/json'});
+  const name='tbr-backup-'+new Date().toISOString().slice(0,10)+'.json';
+  try{
+    if(window.showSaveFilePicker){
+      const h=await showSaveFilePicker({suggestedName:name,types:[{description:'TBR backup',accept:{'application/json':['.json']}}]});
+      const w=await h.createWritable();await w.write(blob);await w.close();
+      bkMsg('Backup saved to '+h.name+'.');return;
+    }
+  }catch(e){if(e&&e.name==='AbortError'){bkMsg('Backup cancelled.');return}}
+  try{bkMsg((await saveFile(name,blob))+'. Keep this file somewhere safe.')}catch(e){bkMsg('Backup failed.')}
+};
+async function bkRestore(f){
+  let o;try{o=JSON.parse(await f.text());if(!o||o.tbrBackup!==1||typeof o.keys!=='object')throw 0}catch(x){bkMsg('That isn\u2019t a TBR backup file.');return}
+  const ks=Object.keys(o.keys).filter(k=>BK_KEYS.includes(k)&&typeof o.keys[k]==='string');
+  if(!ks.length){bkMsg('The backup file has no data.');return}
+  if(!await askYes('Import backup?','This replaces ALL current data in the app (prompts, history, books, tags, checklist, stats, appearance) with the backup from '+(o.exported||'unknown date').slice(0,10)+'. Back up first if you want to keep what you have now.','Replace my data'))return;
+  try{BK_KEYS.forEach(k=>{if(ks.includes(k))localStorage.setItem(k,o.keys[k]);else localStorage.removeItem(k)})}catch(x){bkMsg('Could not save the imported data.');return}
+  location.reload();
+}
+$('bkImport').onclick=async()=>{
+  if(window.showOpenFilePicker){
+    try{const [h]=await showOpenFilePicker({types:[{description:'TBR backup',accept:{'application/json':['.json']}}]});await bkRestore(await h.getFile());return}
+    catch(e){if(e&&e.name==='AbortError')return}
+  }
+  $('bkFile').click();
+};
+$('bkFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)bkRestore(f)};
 </script>
 </body>
 </html>
